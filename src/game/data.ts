@@ -5,10 +5,10 @@ export type PlayableStageId = StageId
 export type Ending = 'clear' | 'gameover'
 
 export const stages = [
-  { id: 'mummy', number: '01', name: 'ミイラの間', subtitle: '包帯装置を止めろ', available: true, accent: '#dab579' },
-  { id: 'wall', number: '02', name: '迫る壁の間', subtitle: '三つの試練を越えろ', available: true, accent: '#7fcdd2' },
-  { id: 'floor', number: '03', name: '傾く床の間', subtitle: '坂を登り、色の試練を越えろ', available: true, accent: '#ca9b7b' },
-  { id: 'cave', number: '04', name: '洞窟の間', subtitle: '宝玉を置き、石版を揃えろ', available: true, accent: '#9fb88a' },
+  { id: 'mummy', rule: '60秒以内に、お題の答えを7種類。間に合わなければ全身を包帯に巻かれ、棺に封印される。', number: '01', name: 'ミイラの間', subtitle: '一般常識に答えて包帯装置を止めろ', available: true, accent: '#dab579' },
+  { id: 'wall', rule: '残った全員が二択に正解すると1点。3点で1人が鉄球の試練へ。30秒で鍵を回して脱出！ 合計3本の解錠と1人以上の生還を目指せ。', number: '02', name: '壁の間', subtitle: '全員正解で鉄球の試練へ', available: true, accent: '#7fcdd2' },
+  { id: 'floor', rule: '滑る斜面の足場で、２枚の絵を同じ読みで表せ。空欄を埋め、３問・２問・１問と突破せよ。対岸に出る足場へ跳び移り、最後はロープで右の玉を取り、左下の足場で答えろ。', number: '03', name: '傾く床の間', subtitle: '足場を跳び移り、坂落ちの試練へ', available: true, accent: '#ca9b7b' },
+  { id: 'cave', rule: '三つの洞窟で、正解の色の宝玉を台座へ。間違えれば床が開く。最後は石版の試練。', number: '04', name: '洞窟の間', subtitle: '宝玉を置き、石版を揃えろ', available: true, accent: '#9fb88a' },
 ] as const
 
 export type ChoiceQuestion = {
@@ -19,15 +19,18 @@ export type ChoiceQuestion = {
 }
 
 export const wallQuestions: readonly ChoiceQuestion[] = [
-  { prompt: '月の光が差す方角は、夜明けの空よりもいつも明るい？', options: ['A  はい', 'B  いいえ'], answer: 1, explanation: '月の位置と明るさは時刻によって変わる。' },
-  { prompt: '石の橋が左右対称なら、中央の印までの距離は両端から等しい？', options: ['A  はい', 'B  いいえ'], answer: 0, explanation: '対称な橋の中央は両端から同じ距離。' },
-  { prompt: '砂時計を逆さにすると、すでに落ちた砂が再び上になる？', options: ['A  はい', 'B  いいえ'], answer: 0, explanation: '上下が入れ替わり、落ちた砂が上側に来る。' },
-  { prompt: '北を向いて右に曲がると、東を向く？', options: ['A  はい', 'B  いいえ'], answer: 0, explanation: '北から右へ90度回ると東。' },
-  { prompt: '一辺が同じ正方形を二つ並べると、周の長さは必ず元の二倍？', options: ['A  はい', 'B  いいえ'], answer: 1, explanation: '接した辺は外周に含まれない。' },
-  { prompt: '水を凍らせても、水を作る分子の種類は変わらない？', options: ['A  はい', 'B  いいえ'], answer: 0, explanation: '氷も水も H₂O。' },
-  { prompt: '鏡に映る右手は、鏡の中の人物の左側に見える？', options: ['A  はい', 'B  いいえ'], answer: 0, explanation: '向かい合う像では左右が逆に見える。' },
-  { prompt: '同じ速さで同じ時間歩けば、進む距離も同じ？', options: ['A  はい', 'B  いいえ'], answer: 0, explanation: '距離は速さと時間の積。' },
-  { prompt: '三角形には対角線が一本ある？', options: ['A  はい', 'B  いいえ'], answer: 1, explanation: '三角形に対角線はない。' },
+  { prompt: '塗りつぶした丸が多いのは？', options: ['●○●○●', '○●○●○'], answer: 0, explanation: '左は3個、右は2個。' },
+  { prompt: '「森」が1つだけあるのは？', options: ['林林森林森', '林森林林林'], answer: 1, explanation: '右の2文字目だけが森。' },
+  { prompt: '「↗」を時計回りに90度回すと？', options: ['↖', '↘'], answer: 1, explanation: '右上から右下を向く。' },
+  { prompt: '左右対称に並んでいるのは？', options: ['○△□△○', '○△□○△'], answer: 0, explanation: '左は中央の四角を挟んで左右が同じ。' },
+  { prompt: '仲間外れの数字があるのは？', options: ['888888', '888688'], answer: 1, explanation: '右の4桁目だけが6。' },
+  { prompt: '「大」の中に点を打った漢字は？', options: ['太', '犬'], answer: 0, explanation: '太は内側、犬は右上に点がある。' },
+  { prompt: '「↑ → ↓ ←」の次に来る矢印は？', options: ['↑', '↓'], answer: 0, explanation: '時計回りに一周する。' },
+  { prompt: '○と●が交互に並ぶのは？', options: ['●○●●○', '○●○●○'], answer: 1, explanation: '左は●が2つ続く。' },
+  { prompt: '「73215」を逆から読んだのは？', options: ['51237', '51327'], answer: 0, explanation: '末尾から5、1、2、3、7。' },
+  { prompt: '「土」が混じっているのは？', options: ['士士士士', '士士土士'], answer: 1, explanation: '土は下の横棒が長い。' },
+  { prompt: '角の数の合計が多いのは？', options: ['△△△', '□□○'], answer: 0, explanation: '三角形3個で9、四角形2個で8。' },
+  { prompt: '「→↑←」を左右反転すると？', options: ['←↑→', '→↑←'], answer: 1, explanation: '両端の矢印は反転しても内向き。' },
 ]
 
 export type ThreeChoiceQuestion = {
@@ -37,209 +40,102 @@ export type ThreeChoiceQuestion = {
   explanation: string
 }
 
-export type PictureWordQuestion = { pictures: readonly [string, string]; hints: readonly [string, string]; answer: string; aliases: readonly string[] }
+// 横4列。floor-clues.png は5段、floor-pairs.png は4段。左右2枚で1問。□はかな1文字。
+export type PictureWordQuestion = {
+  pair: number
+  sheet?: 'pairs'
+  split?: readonly [number, number]
+  zone: number
+  mask: string
+  reading: string
+  meanings: readonly [string, string]
+  descriptions: readonly [string, string]
+}
 
-// 番組の出題画像・問題文は使わず、二つの絵に共通する読みを探す形式だけを採用する。
 export const floorQuestions: readonly PictureWordQuestion[] = [
-  { pictures: ['🥢', '🌉'], hints: ['食事で使う二本の道具', '川を渡るための構造物'], answer: 'はし', aliases: ['箸', '橋'] },
-  { pictures: ['🐢', '🏺'], hints: ['ゆっくり歩く生き物', '水を入れる器'], answer: 'かめ', aliases: ['亀', '瓶'] },
-  { pictures: ['🌸', '👃'], hints: ['春に咲く植物の部分', '匂いを感じる顔の部分'], answer: 'はな', aliases: ['花', '鼻'] },
+  { pair: 0, zone: 1, mask: '□みを□る', reading: 'かみをきる', meanings: ['紙を切る', '髪を切る'], descriptions: ['はさみで白い紙を切る男の子', '美容師が髪を切っている'] },
+  { pair: 1, zone: 1, mask: '□なを□□', reading: 'はなをかく', meanings: ['花を描く', '鼻をかく'], descriptions: ['赤い花を描く子', '鼻がかゆい子'] },
+  { pair: 2, zone: 1, mask: '□□が□る', reading: 'あめがふる', meanings: ['雨が降る', '飴が降る'], descriptions: ['傘の上に降る雨粒', '傘の上に降るキャンディー'] },
+  { pair: 3, zone: 1, mask: '□□に□る', reading: 'くもにのる', meanings: ['雲に乗る', '蜘蛛に乗る'], descriptions: ['白い雲にまたがる子', '大きなクモにまたがる子'] },
+  { pair: 4, zone: 2, mask: '□□を□□す', reading: 'はしをわたす', meanings: ['箸を渡す', '橋を渡す'], descriptions: ['食事用の箸を手渡す子', 'クレーンで川に橋を架ける様子'] },
+  { pair: 6, split: [3, 2], zone: 2, mask: 'く□□で□□', reading: 'くるまでまつ', meanings: ['車で待つ', '来るまで待つ'], descriptions: ['自動車の中で時計を見る人', 'バスの到着を待っている人'] },
+  { pair: 7, split: [2, 3], zone: 2, mask: 'ぱ□□く□□', reading: 'ぱんつくった', meanings: ['パン作った', 'パンツ食った'], descriptions: ['焼きたてのパンを見せるパン職人', 'しま模様のパンツを食べるヤギ'] },
+  { pair: 8, split: [4, 3], zone: 3, mask: 'に□□□に□', reading: 'にわにはにわ', meanings: ['庭には二羽', '庭に埴輪'], descriptions: ['庭にいる二羽のニワトリ', '庭に置かれた埴輪'] },
+  { sheet: 'pairs', pair: 0, zone: 1, mask: '□□を□る', reading: 'ふくをきる', meanings: ['服を着る', '服を切る'], descriptions: ['赤いシャツを頭からかぶる子', '赤いシャツにはさみを入れる様子'] },
+  { sheet: 'pairs', pair: 1, zone: 1, mask: '□□が□か□', reading: 'はながたかい', meanings: ['鼻が高い', '花が高い'], descriptions: ['鼻が長く突き出た少女', '花の値札に驚く客'] },
+  { sheet: 'pairs', pair: 2, zone: 2, mask: '□つ□□を□□', reading: 'くつしたをはく', meanings: ['靴下を履く', '靴下を掃く'], descriptions: ['足にしま模様の靴下を通す子', 'ほうきで靴下を集める子'] },
+  { sheet: 'pairs', pair: 3, zone: 2, mask: '□□の□□ゃ', reading: 'しかのいしゃ', meanings: ['鹿の医者', '歯科の医者'], descriptions: ['聴診器を首にかけた鹿', '患者の歯を診る人'] },
+  { sheet: 'pairs', pair: 4, zone: 3, split: [5, 4], mask: 'お□□□じ□□', reading: 'おしょくじけん', meanings: ['お食事券', '汚職事件'], descriptions: ['ナイフとフォークと料理が描かれたチケット', '机の下で現金をこっそり受け取る政治家'] },
+  { sheet: 'pairs', pair: 5, zone: 3, split: [3, 4], mask: 'ここ□□□も□□□ぐ', reading: 'ここではきものをぬぐ', meanings: ['ここで履物を脱ぐ', 'ここでは着物を脱ぐ'], descriptions: ['玄関で靴を脱ぐ少年', '花柄の着物を肩から外す女性'] },
+  { sheet: 'pairs', pair: 6, zone: 3, split: [4, 3], mask: 'き□□□の□□しる', reading: 'きょうふのみそしる', meanings: ['恐怖の味噌汁', '今日、麩の味噌汁'], descriptions: ['お椀から出たお化けに驚く人', 'カレンダーの前で汁の中の麩を食べる人'] },
+  { sheet: 'pairs', pair: 7, zone: 1, mask: '□□を□げ□', reading: 'たこをあげる', meanings: ['凧を揚げる', 'タコを揚げる'], descriptions: ['糸を持ち空を見上げる子', '油の鍋にタコを入れる料理人'] },
 ]
 
-export const floorFinalQuestion: ThreeChoiceQuestion = {
-  prompt: '赤と緑の光を合わせると、光の三原色では何色になる？',
-  options: ['RED · 赤', 'BLUE · 青', 'YELLOW · 黄'],
-  answer: 2,
-  explanation: '黄色の着地点が安全地帯。',
+export function floorKana(value: string) {
+  return normalizeAnswer(value).replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96))
 }
 
-export type ManyAnswerQuestion = {
-  prompt: string
-  noun: string
-  required: number
-  answers: readonly { label: string; aliases: readonly string[] }[]
+export function matchesFloorAnswer(q: PictureWordQuestion, input: string) {
+  const value = floorKana(input).replace(/[、。]/g, '')
+  const blanks = [...q.reading].filter((_, i) => q.mask[i] === '□').join('')
+  return value === blanks || value === q.reading ||
+    q.meanings.some(m => floorKana(m).replace(/、/g, '') === value)
 }
 
-// 「栃木」「栃木県」「とちぎ」「とちぎけん」のように、接尾辞の有無と読みのどちらでも受け付ける。
-const place = (name: string, reading: string, [suffix, suffixReading]: readonly [string, string]) => ({
-  label: name + suffix,
-  aliases: [name, name + suffix, reading, reading + suffixReading],
-})
-const CITY = ['市', 'し'] as const
-const PREFECTURE = ['県', 'けん'] as const
-
-export const mummyQuestions: readonly ManyAnswerQuestion[] = [
-  {
-    prompt: '日本の国民の祝日を７つ答えよ',
-    noun: '祝日',
-    required: 7,
-    answers: [
-      { label: '元日', aliases: ['元日', 'がんじつ', '元旦', 'がんたん'] },
-      { label: '成人の日', aliases: ['成人の日', 'せいじんのひ'] },
-      { label: '建国記念の日', aliases: ['建国記念の日', 'けんこくきねんのひ', '建国記念日'] },
-      { label: '天皇誕生日', aliases: ['天皇誕生日', 'てんのうたんじょうび'] },
-      { label: '春分の日', aliases: ['春分の日', 'しゅんぶんのひ'] },
-      { label: '昭和の日', aliases: ['昭和の日', 'しょうわのひ'] },
-      { label: '憲法記念日', aliases: ['憲法記念日', 'けんぽうきねんび'] },
-      { label: 'みどりの日', aliases: ['みどりの日', '緑の日', 'みどりのひ'] },
-      { label: 'こどもの日', aliases: ['こどもの日', '子供の日', '子どもの日', 'こどものひ'] },
-      { label: '海の日', aliases: ['海の日', 'うみのひ'] },
-      { label: '山の日', aliases: ['山の日', 'やまのひ'] },
-      { label: '敬老の日', aliases: ['敬老の日', 'けいろうのひ'] },
-      { label: '秋分の日', aliases: ['秋分の日', 'しゅうぶんのひ'] },
-      { label: 'スポーツの日', aliases: ['スポーツの日', 'すぽーつのひ'] },
-      { label: '文化の日', aliases: ['文化の日', 'ぶんかのひ'] },
-      { label: '勤労感謝の日', aliases: ['勤労感謝の日', 'きんろうかんしゃのひ'] },
-    ],
-  },
-  {
-    prompt: '夏季オリンピックの歴代開催都市を７つ答えよ',
-    noun: '都市',
-    required: 7,
-    answers: [
-      { label: 'アテネ', aliases: ['アテネ'] },
-      { label: 'パリ', aliases: ['パリ'] },
-      { label: 'セントルイス', aliases: ['セントルイス'] },
-      { label: 'ロンドン', aliases: ['ロンドン'] },
-      { label: 'ストックホルム', aliases: ['ストックホルム'] },
-      { label: 'アントワープ', aliases: ['アントワープ', 'アントウェルペン'] },
-      { label: 'アムステルダム', aliases: ['アムステルダム'] },
-      { label: 'ロサンゼルス', aliases: ['ロサンゼルス', 'ロサンジェルス', 'ロス'] },
-      { label: 'ベルリン', aliases: ['ベルリン'] },
-      { label: 'ヘルシンキ', aliases: ['ヘルシンキ'] },
-      { label: 'メルボルン', aliases: ['メルボルン'] },
-      { label: 'ローマ', aliases: ['ローマ'] },
-      { label: '東京', aliases: ['東京', 'とうきょう'] },
-      { label: 'メキシコシティ', aliases: ['メキシコシティ', 'メキシコシティー', 'メキシコ'] },
-      { label: 'ミュンヘン', aliases: ['ミュンヘン'] },
-      { label: 'モントリオール', aliases: ['モントリオール'] },
-      { label: 'モスクワ', aliases: ['モスクワ'] },
-      { label: 'ソウル', aliases: ['ソウル'] },
-      { label: 'バルセロナ', aliases: ['バルセロナ'] },
-      { label: 'アトランタ', aliases: ['アトランタ'] },
-      { label: 'シドニー', aliases: ['シドニー'] },
-      { label: '北京', aliases: ['北京', 'ぺきん', 'ペキン'] },
-      { label: 'リオデジャネイロ', aliases: ['リオデジャネイロ', 'リオ'] },
-    ],
-  },
-  {
-    prompt: '都道府県名と名前が違う県庁所在地を７つ答えよ',
-    noun: '都市',
-    required: 7,
-    answers: [
-      place('札幌', 'さっぽろ', CITY),
-      place('盛岡', 'もりおか', CITY),
-      place('仙台', 'せんだい', CITY),
-      place('水戸', 'みと', CITY),
-      place('宇都宮', 'うつのみや', CITY),
-      place('前橋', 'まえばし', CITY),
-      place('さいたま', 'さいたま', CITY),
-      place('横浜', 'よこはま', CITY),
-      place('金沢', 'かなざわ', CITY),
-      place('甲府', 'こうふ', CITY),
-      place('名古屋', 'なごや', CITY),
-      place('津', 'つ', CITY),
-      place('大津', 'おおつ', CITY),
-      place('神戸', 'こうべ', CITY),
-      place('松江', 'まつえ', CITY),
-      place('高松', 'たかまつ', CITY),
-      place('松山', 'まつやま', CITY),
-      place('那覇', 'なは', CITY),
-    ],
-  },
-  {
-    prompt: '海に面していない県を７つ答えよ',
-    noun: '県',
-    required: 7,
-    answers: [
-      place('栃木', 'とちぎ', PREFECTURE),
-      place('群馬', 'ぐんま', PREFECTURE),
-      place('埼玉', 'さいたま', PREFECTURE),
-      place('山梨', 'やまなし', PREFECTURE),
-      place('長野', 'ながの', PREFECTURE),
-      place('岐阜', 'ぎふ', PREFECTURE),
-      place('滋賀', 'しが', PREFECTURE),
-      place('奈良', 'なら', PREFECTURE),
-    ],
-  },
-  {
-    prompt: '元素記号がアルファベット１文字の元素を７つ答えよ',
-    noun: '元素',
-    required: 7,
-    answers: [
-      { label: '水素', aliases: ['水素', 'すいそ'] },
-      { label: 'ホウ素', aliases: ['ホウ素', 'ほう素', '硼素', 'ほうそ'] },
-      { label: '炭素', aliases: ['炭素', 'たんそ'] },
-      { label: '窒素', aliases: ['窒素', 'ちっそ'] },
-      { label: '酸素', aliases: ['酸素', 'さんそ'] },
-      { label: 'フッ素', aliases: ['フッ素', 'ふっ素', '弗素', 'ふっそ'] },
-      { label: 'リン', aliases: ['リン', '燐', 'りん'] },
-      { label: '硫黄', aliases: ['硫黄', 'いおう'] },
-      { label: 'カリウム', aliases: ['カリウム'] },
-      { label: 'バナジウム', aliases: ['バナジウム'] },
-      { label: 'イットリウム', aliases: ['イットリウム'] },
-      { label: 'ヨウ素', aliases: ['ヨウ素', 'よう素', '沃素', 'ようそ'] },
-      { label: 'タングステン', aliases: ['タングステン'] },
-      { label: 'ウラン', aliases: ['ウラン', 'ウラニウム'] },
-    ],
-  },
-  {
-    prompt: '夏目漱石の小説を７つ答えよ',
-    noun: '作品',
-    required: 7,
-    answers: [
-      { label: '吾輩は猫である', aliases: ['吾輩は猫である', 'わがはいはねこである'] },
-      { label: '坊っちゃん', aliases: ['坊っちゃん', '坊ちゃん', 'ぼっちゃん'] },
-      { label: '草枕', aliases: ['草枕', 'くさまくら'] },
-      { label: '二百十日', aliases: ['二百十日', 'にひゃくとおか'] },
-      { label: '野分', aliases: ['野分', 'のわき'] },
-      { label: '虞美人草', aliases: ['虞美人草', 'ぐびじんそう'] },
-      { label: '坑夫', aliases: ['坑夫', 'こうふ'] },
-      { label: '夢十夜', aliases: ['夢十夜', 'ゆめじゅうや'] },
-      { label: '三四郎', aliases: ['三四郎', 'さんしろう'] },
-      { label: 'それから', aliases: ['それから'] },
-      { label: '門', aliases: ['門', 'もん'] },
-      { label: '彼岸過迄', aliases: ['彼岸過迄', '彼岸過ぎまで', 'ひがんすぎまで'] },
-      { label: '行人', aliases: ['行人', 'こうじん'] },
-      { label: 'こころ', aliases: ['こころ', '心'] },
-      { label: '道草', aliases: ['道草', 'みちくさ'] },
-      { label: '明暗', aliases: ['明暗', 'めいあん'] },
-    ],
-  },
+// 坂落ちの試練：言葉の本来の意味を、赤・青・黄の玉で答える。選択肢の順は挑戦ごとに並べ替える。
+export const floorFinalQuestions: readonly ThreeChoiceQuestion[] = [
+  { prompt: '「姑息」の本来の意味は？', options: ['その場しのぎ', 'ひきょうなこと', 'けちなこと'], answer: 0, explanation: '「姑」はしばらく、「息」は休む。一時の間に合わせのこと。' },
+  { prompt: '「役不足」の本来の意味は？', options: ['力量に対して役目が軽すぎる', '役目に対して力量が足りない', '役者の人数が足りない'], answer: 0, explanation: '力が足りないのは「力不足」。' },
+  { prompt: '「失笑」の本来の意味は？', options: ['思わず笑い出すこと', 'あきれて笑いも出ないこと', '冷ややかに笑うこと'], answer: 0, explanation: 'こらえきれずに吹き出すこと。' },
+  { prompt: '「煮詰まる」の本来の意味は？', options: ['議論が出つくして結論が近づく', '行き詰まって先へ進めない', '話がこじれて険悪になる'], answer: 0, explanation: '十分に検討され、結論を出す段階に来ること。' },
+  { prompt: '話の「さわり」の本来の意味は？', options: ['いちばんの聞かせどころ', '話の最初の部分', '触れてはいけない話題'], answer: 0, explanation: 'もとは浄瑠璃で最も聞きどころの部分。' },
+  { prompt: '「檄を飛ばす」の本来の意味は？', options: ['考えを広く知らせ同意を求める', '元気のない人を叱って励ます', '大声で怒鳴りつける'], answer: 0, explanation: '「檄」は人々を集めるための文書。' },
+  { prompt: '「なし崩し」の本来の意味は？', options: ['物事を少しずつ片付ける', 'うやむやのまま済ませる', '一気に台無しにする'], answer: 0, explanation: '借金を少しずつ返す「済し崩し」から。' },
+  { prompt: '「割愛」の本来の意味は？', options: ['惜しいと思いながら省く', '不要なものを切り捨てる', '愛情を分け与える'], answer: 0, explanation: '愛着を断ち切って手放すこと。' },
 ]
-
-let lastMummyQuestion: ManyAnswerQuestion | null = null
-
-// リトライで同じお題が続かないよう、直前のお題を除いて選ぶ。
-export function pickMummyQuestion(): ManyAnswerQuestion {
-  const candidates = mummyQuestions.filter((question) => question !== lastMummyQuestion)
-  lastMummyQuestion = candidates[Math.floor(Math.random() * candidates.length)]
-  return lastMummyQuestion
-}
 
 export type CaveQuestion = ThreeChoiceQuestion & { hint: string }
 
-// 祭壇の宝玉は左から赤・青・黄。options の順番がそのまま宝玉の色に対応する。
+// 祭壇の宝玉は左から赤・青・黄。選択肢は挑戦ごとに並べ替えてから色に割り当てる。
 export const caveQuestions: readonly CaveQuestion[] = [
-  { prompt: '鍾乳洞をつくる主な岩石はどれ？', options: ['石灰岩', '花崗岩', '玄武岩'], answer: 0, hint: 'セメントの原料にもなる岩石。', explanation: '雨水が石灰岩を溶かして鍾乳洞ができる。' },
-  { prompt: '鍾乳洞の天井から垂れ下がる石の名前は？', options: ['石筍', 'つらら石', '石柱'], answer: 1, hint: '冬の軒下にできる氷と同じ形。', explanation: '床から伸びるのが石筍、つながると石柱。' },
-  { prompt: 'コウモリは何の仲間？', options: ['鳥類', '爬虫類', '哺乳類'], answer: 2, hint: '赤ちゃんを母乳で育てる。', explanation: '空を飛ぶが哺乳類。' },
-  { prompt: 'ラスコー洞窟の壁画がある国はどこ？', options: ['スペイン', 'フランス', 'イタリア'], answer: 1, hint: 'スペインにあるのはアルタミラ洞窟。', explanation: 'ラスコーはフランス南西部の洞窟。' },
-  { prompt: '「洞窟」の「窟」と同じ部首の漢字はどれ？', options: ['空', '宙', '客'], answer: 0, hint: '部首は「あなかんむり」。', explanation: '宙と客は「うかんむり」。' },
+  { prompt: '石灰岩の主成分「炭酸カルシウム」の化学式は？', options: ['CaCO₃', 'CaSO₄', 'Ca(OH)₂'], answer: 0, hint: '「炭酸」は CO₃ で表す。', explanation: 'CaSO₄ は硫酸カルシウム（石膏）、Ca(OH)₂ は消石灰。' },
+  { prompt: '二酸化炭素を含む雨水が石灰岩を溶かすとき、水に溶けて運ばれる物質は？', options: ['炭酸水素カルシウム', '硫酸カルシウム', '水酸化カルシウム'], answer: 0, hint: '水が蒸発して CO₂ が抜けると、また炭酸カルシウムに戻る。', explanation: 'CaCO₃ + H₂O + CO₂ → Ca(HCO₃)₂。逆向きの反応で鍾乳石が育つ。' },
+  { prompt: '石灰岩は、もともと主に何が海底に積もってできた？', options: ['サンゴや貝殻', '火山灰', '砂漠の砂'], answer: 0, hint: '生き物が殻や骨格に炭酸カルシウムを使う。', explanation: 'サンゴ・貝・有孔虫などの殻が積もって固まった。' },
+  { prompt: '鍾乳洞の奥の気温は、一年を通してほぼ何に近い？', options: ['その土地の年平均気温', '真夏の最高気温', '0 ℃'], answer: 0, hint: '夏は涼しく、冬は暖かく感じる。', explanation: '地中は外気の変化が届きにくく、年平均気温に近いまま保たれる。' },
+  { prompt: '日本で総延長がいちばん長い洞窟はどれ？', options: ['安家洞', '秋芳洞', '龍泉洞'], answer: 0, hint: '「あっか」と読む。', explanation: '岩手県岩泉町の安家洞で、総延長は 20 km を超える。' },
   { prompt: '日本三大鍾乳洞に含まれないのはどれ？', options: ['龍泉洞', '秋芳洞', '鳴沢氷穴'], answer: 2, hint: '残る一つは高知県の龍河洞。', explanation: '鳴沢氷穴は富士山麓の溶岩洞窟。' },
-  { prompt: '水晶の主な成分はどれ？', options: ['炭酸カルシウム', '二酸化ケイ素', '酸化アルミニウム'], answer: 1, hint: 'ガラスの主な原料と同じ。', explanation: '水晶は二酸化ケイ素の結晶。' },
-  { prompt: '地球の表面のうち、陸地が占める割合はおよそ？', options: ['３割', '５割', '７割'], answer: 0, hint: '海の方がずっと広い。', explanation: '陸は約３割、海は約７割。' },
-  { prompt: '光が１秒間に進む距離は、地球およそ何周分？', options: ['３周半', '７周半', '15周'], answer: 1, hint: '秒速およそ30万km、地球一周は約４万km。', explanation: '30万 ÷ ４万 ≒ 7.5。' },
+  { prompt: '秋芳洞がある都道府県は？', options: ['山口県', '岩手県', '高知県'], answer: 0, hint: '真上には日本最大級のカルスト台地「秋吉台」が広がる。', explanation: '秋芳洞は山口県美祢市にある。' },
+  { prompt: '総延長が世界一長い洞窟「マンモス・ケーブ」がある国は？', options: ['アメリカ', 'メキシコ', '中国'], answer: 0, hint: 'ケンタッキー州の国立公園にある。', explanation: '調査済みの通路は 600 km を超え、世界遺産にもなっている。' },
+  { prompt: '内部にジャングルがあるほど巨大な「ソンドン洞」がある国は？', options: ['ベトナム', 'タイ', 'ラオス'], answer: 0, hint: 'フォンニャ・ケバン国立公園にある。', explanation: '通路の大きさで世界最大級とされる洞窟で、ベトナム中部にある。' },
+  { prompt: 'コウモリの種類数は、哺乳類全体のおよそ何分の 1？', options: ['５分の１', '10分の１', '50分の１'], answer: 0, hint: 'ネズミの仲間に次いで種類が多いグループ。', explanation: '約 1400 種で、哺乳類のおよそ２割を占める。' },
+  { prompt: 'ニュージーランドのワイトモ洞窟の天井で青く光る生き物は？', options: ['キノコバエの幼虫', 'ホタルの幼虫', '夜光虫'], answer: 0, hint: '「ツチボタル」と呼ばれるが、ホタルではない。', explanation: 'ヒカリキノコバエの幼虫が光で虫をおびき寄せ、粘る糸で捕まえる。' },
+  { prompt: '水晶のモース硬度はいくつ？', options: ['５', '７', '９'], answer: 1, hint: '９はルビーやサファイア（コランダム）。', explanation: '水晶（石英）は硬度７。ガラスに傷をつけられる。' },
+  { prompt: 'ラスコー洞窟の壁画が描かれたのは、およそ何年前？', options: ['約２千年前', '約２万年前', '約20万年前'], answer: 1, hint: 'クロマニョン人が描いた。', explanation: '後期旧石器時代、およそ１万７千年前とされる。' },
+  { prompt: '「洞」の訓読みはどれ？', options: ['ほら', 'あな', 'くら'], answer: 0, hint: '日和見を意味する「〇〇が峠」。', explanation: '洞穴（ほらあな）、洞ヶ峠（ほらがとうげ）と読む。' },
+  { prompt: '「洞窟」の「窟」と同じ部首の漢字はどれ？', options: ['空', '宙', '客'], answer: 0, hint: '部首は「あなかんむり」。', explanation: '宙と客は「うかんむり」。' },
+  { prompt: '波が崖を削ってできる、カプリ島「青の洞窟」のような洞窟は？', options: ['海食洞', '溶岩洞', '鍾乳洞'], answer: 0, hint: '「食」は削り取る意味。', explanation: '波の浸食でできる海食洞。' },
+  { prompt: 'プラトンの「洞窟の比喩」で、縛られた囚人が見ているものは？', options: ['壁に映った影', '鏡に映った自分', '天井の星'], answer: 0, hint: '囚人の背後では火が燃えている。', explanation: '影を本物だと思い込む囚人で、真の実在（イデア）を知らない人間をたとえた。' },
+  { prompt: '「虎穴に入らずんば虎子を得ず」の意味に近いのは？', options: ['危険を冒さねば成果は得られない', '用心するに越したことはない', '弱い者ほどよく吠える'], answer: 0, hint: '虎の子を手に入れるには、どこへ入る必要がある？', explanation: '後漢の班超の言葉とされる。' },
 ]
 
 export type TabletSet = { words: readonly [string, string, string]; dummy: string }
 
-// 10 枚（熟語 3 つ分の 9 枚 + ダミー 1 枚）で、ほかの 3 文字熟語ができない組み合わせにしてある。
+// 10 枚（熟語 3 つ分の 9 枚 + ダミー 1 枚）。同じ字を二度・三度使う組や、
+// 似た意味のダミー（蔵に対する庫など）で迷わせるが、ほかの 3 文字熟語はできない組み合わせにしてある。
 export const tabletSets: readonly TabletSet[] = [
-  { words: ['地下道', '宝石箱', '探検家'], dummy: '雪' },
-  { words: ['天文台', '金字塔', '地図帳'], dummy: '風' },
-  { words: ['砂時計', '火山灰', '案内図'], dummy: '星' },
+  { words: ['試金石', '金輪際', '無尽蔵'], dummy: '庫' },
+  { words: ['有頂天', '破天荒', '天王山'], dummy: '地' },
+  { words: ['門外漢', '登竜門', '好事家'], dummy: '客' },
+  { words: ['下馬評', '走馬灯', '生兵法'], dummy: '鹿' },
+  { words: ['几帳面', '野放図', '正念場'], dummy: '帳' },
+  { words: ['醍醐味', '修羅場', '桃源郷'], dummy: '泉' },
 ]
+
+// 三択の選択肢を並べ替え、正解の位置も付け替える。
+export function shuffleOptions<T extends ThreeChoiceQuestion>(question: T): T {
+  const order = shuffle([0, 1, 2] as const)
+  return { ...question, options: order.map((i) => question.options[i]) as unknown as T['options'], answer: order.indexOf(question.answer) as T['answer'] }
+}
 
 export function shuffle<T>(items: readonly T[]): T[] {
   const result = [...items]
@@ -252,12 +148,4 @@ export function shuffle<T>(items: readonly T[]): T[] {
 
 export function normalizeAnswer(value: string): string {
   return value.normalize('NFKC').trim().replace(/\s+/g, '').toLocaleLowerCase('ja-JP')
-}
-
-export function judgeManyAnswer(question: ManyAnswerQuestion, input: string, found: readonly string[]) {
-  const normalized = normalizeAnswer(input)
-  const match = question.answers.find((answer) => answer.aliases.some((alias) => normalizeAnswer(alias) === normalized))
-  if (!normalized || !match) return { kind: 'incorrect' as const }
-  if (found.includes(match.label)) return { kind: 'duplicate' as const, label: match.label }
-  return { kind: 'correct' as const, label: match.label }
 }
