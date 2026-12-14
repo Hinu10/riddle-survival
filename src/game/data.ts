@@ -7,8 +7,8 @@ export type Ending = 'clear' | 'gameover'
 export const stages = [
   { id: 'mummy', rule: '60秒以内に、お題の答えを7種類。間に合わなければ全身を包帯に巻かれ、棺に封印される。', number: '01', name: 'ミイラの間', subtitle: '一般常識に答えて包帯装置を止めろ', available: true, accent: '#dab579' },
   { id: 'wall', rule: '残った全員が二択に正解すると1点。3点で1人が鉄球の試練へ。30秒で鍵を回して脱出！ 合計3本の解錠と1人以上の生還を目指せ。', number: '02', name: '壁の間', subtitle: '全員正解で鉄球の試練へ', available: true, accent: '#7fcdd2' },
-  { id: 'floor', rule: '滑る斜面の足場で、２枚の絵を同じ読みで表せ。空欄を埋め、３問・２問・１問と突破せよ。対岸に出る足場へ跳び移り、最後はロープで右の玉を取り、左下の足場で答えろ。', number: '03', name: '傾く床の間', subtitle: '足場を跳び移り、坂落ちの試練へ', available: true, accent: '#ca9b7b' },
-  { id: 'cave', rule: '三つの洞窟で、正解の色の宝玉を台座へ。間違えれば床が開く。最後は石版の試練。', number: '04', name: '洞窟の間', subtitle: '宝玉を置き、石版を揃えろ', available: true, accent: '#9fb88a' },
+  { id: 'floor', rule: '平らな床が30°まで傾いたら、10分以内にスタート台から登れ。滑る斜面の足場で、２枚の絵を同じ読みで表し、３問・２問・１問と突破せよ。最後はロープで右の玉を取り、下にせり出す足場で答えろ。不正解でも残りの挑戦者が２分以内なら挑み直せる。', number: '03', name: '傾く床の間', subtitle: '足場を跳び移り、坂落ちの試練へ', available: true, accent: '#ca9b7b' },
+  { id: 'cave', rule: '挑戦者は3人、制限時間は10分。三つの洞窟で、正解の色の宝玉を台座へ。間違えた人は床が開いて落ち、次の人が同じ問題に挑む。最後は石版の試練。', number: '04', name: '洞窟の間', subtitle: '宝玉を置き、石版を揃えろ', available: true, accent: '#9fb88a' },
 ] as const
 
 export type ChoiceQuestion = {
@@ -86,7 +86,7 @@ export function matchesFloorAnswer(q: PictureWordQuestion, input: string) {
 export const floorFinalQuestions: readonly ThreeChoiceQuestion[] = [
   { prompt: '「姑息」の本来の意味は？', options: ['その場しのぎ', 'ひきょうなこと', 'けちなこと'], answer: 0, explanation: '「姑」はしばらく、「息」は休む。一時の間に合わせのこと。' },
   { prompt: '「役不足」の本来の意味は？', options: ['力量に対して役目が軽すぎる', '役目に対して力量が足りない', '役者の人数が足りない'], answer: 0, explanation: '力が足りないのは「力不足」。' },
-  { prompt: '「失笑」の本来の意味は？', options: ['思わず笑い出すこと', 'あきれて笑いも出ないこと', '冷ややかに笑うこと'], answer: 0, explanation: 'こらえきれずに吹き出すこと。' },
+  { prompt: '「御の字」の本来の意味は？', options: ['大いにありがたいこと', 'いちおう納得できること', 'まあまあ満足なこと'], answer: 0, explanation: '「御」の字を付けたいほど、ありがたいもの。' },
   { prompt: '「煮詰まる」の本来の意味は？', options: ['議論が出つくして結論が近づく', '行き詰まって先へ進めない', '話がこじれて険悪になる'], answer: 0, explanation: '十分に検討され、結論を出す段階に来ること。' },
   { prompt: '話の「さわり」の本来の意味は？', options: ['いちばんの聞かせどころ', '話の最初の部分', '触れてはいけない話題'], answer: 0, explanation: 'もとは浄瑠璃で最も聞きどころの部分。' },
   { prompt: '「檄を飛ばす」の本来の意味は？', options: ['考えを広く知らせ同意を求める', '元気のない人を叱って励ます', '大声で怒鳴りつける'], answer: 0, explanation: '「檄」は人々を集めるための文書。' },
@@ -118,17 +118,17 @@ export const caveQuestions: readonly CaveQuestion[] = [
   { prompt: '「虎穴に入らずんば虎子を得ず」の意味に近いのは？', options: ['危険を冒さねば成果は得られない', '用心するに越したことはない', '弱い者ほどよく吠える'], answer: 0, hint: '虎の子を手に入れるには、どこへ入る必要がある？', explanation: '後漢の班超の言葉とされる。' },
 ]
 
-export type TabletSet = { words: readonly [string, string, string]; dummy: string }
+export type TabletSet = { words: readonly [string, string, string]; dummy: string; decoys: readonly string[] }
 
-// 10 枚（熟語 3 つ分の 9 枚 + ダミー 1 枚）。同じ字を二度・三度使う組や、
-// 似た意味のダミー（蔵に対する庫など）で迷わせるが、ほかの 3 文字熟語はできない組み合わせにしてある。
+// 10 枚（熟語 3 つ分の 9 枚 + ダミー 1 枚）。番組と同じく、正解以外の 3 文字熟語（decoys）も
+// わざと作れるようにしてある。罠の熟語はダミーと、別々の正解から 1 字ずつを使うので、
+// それを組むと残りの熟語が作れなくなる。正解の組み合わせは 1 通りだけ。
 export const tabletSets: readonly TabletSet[] = [
-  { words: ['試金石', '金輪際', '無尽蔵'], dummy: '庫' },
-  { words: ['有頂天', '破天荒', '天王山'], dummy: '地' },
-  { words: ['門外漢', '登竜門', '好事家'], dummy: '客' },
-  { words: ['下馬評', '走馬灯', '生兵法'], dummy: '鹿' },
-  { words: ['几帳面', '野放図', '正念場'], dummy: '帳' },
-  { words: ['醍醐味', '修羅場', '桃源郷'], dummy: '泉' },
+  { words: ['不注意', '大自然', '一番星'], dummy: '事', decoys: ['不自然', '一大事'] },
+  { words: ['天気図', '新記録', '出発点'], dummy: '地', decoys: ['新天地'] },
+  { words: ['小学生', '運動会', '自転車'], dummy: '手', decoys: ['運転手'] },
+  { words: ['入学式', '運動場', '青信号'], dummy: '券', decoys: ['入場券'] },
+  { words: ['水族館', '平均点', '宇宙人'], dummy: '線', decoys: ['水平線'] },
 ]
 
 // 三択の選択肢を並べ替え、正解の位置も付け替える。

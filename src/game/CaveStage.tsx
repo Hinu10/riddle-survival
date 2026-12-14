@@ -9,7 +9,9 @@ import { soundManager } from './sound'
 
 type Phase = 'cave' | 'placing' | 'reward' | 'falling' | 'exit' | 'tablet' | 'gas'
 type Vec3 = [number, number, number]
-const QUESTION_TIME = 20
+// 番組と同じく、三つの洞窟を合わせて 10 分。挑戦者は 3 人で、不正解の人だけが落ちる。
+const STAGE_TIME = 600
+const CREW = 3
 const TABLET_TIME = 90
 const PLACE_TIME = 0.9
 // 番組と同じく、不正解から 3 秒後に床が一気に全開する。
@@ -87,8 +89,8 @@ function ProneFigure({ hand }: { hand: Vec3 }) {
   )
 }
 
-function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fall }: {
-  slot: number; phase: Phase; placed: number | null; placeProgress: number; verdict: 'correct' | 'wrong' | null; floorOpen: number; fall: number
+function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fall, eliminated }: {
+  slot: number; phase: Phase; placed: number | null; placeProgress: number; verdict: 'correct' | 'wrong' | null; floorOpen: number; fall: number; eliminated: readonly number[]
 }) {
   const angle = floorOpen
   const rock = caveRock([1, 1])
@@ -140,7 +142,10 @@ function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fal
         <mesh castShadow position={[x, 0.73, ALTAR_Z]}><cylinderGeometry args={[0.15, 0.19, 0.12, 10]} /><meshStandardMaterial color="#a48f72" /></mesh>
         <mesh castShadow position={orbPosition(index)}>
           <sphereGeometry args={[0.15, 24, 18]} />
-          <meshStandardMaterial color={ORB_COLORS[index]} emissive={ORB_COLORS[index]} emissiveIntensity={phase === 'cave' && slot === index ? 1 : 0.3} roughness={0.25} metalness={0.2} />
+          {/* 前の挑戦者が外した色は光を失い、もう選べない */}
+          {eliminated.includes(index) && placed !== index
+            ? <meshStandardMaterial color="#3a332c" roughness={0.8} />
+            : <meshStandardMaterial color={ORB_COLORS[index]} emissive={ORB_COLORS[index]} emissiveIntensity={phase === 'cave' && slot === index ? 1 : 0.3} roughness={0.25} metalness={0.2} />}
         </mesh>
       </group>)}
       <mesh castShadow position={[PEDESTAL[0], PEDESTAL[1] / 2, PEDESTAL[2]]}><cylinderGeometry args={[0.18, 0.24, PEDESTAL[1], 12]} /><meshStandardMaterial color="#9d8a6e" /></mesh>
@@ -164,8 +169,9 @@ function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fal
 
 const SLOT_ROWS = [1.95, 1.3, 0.65] as const
 
-// 洞窟を出た先の石版の間。正面の石壁の窪みに完成した熟語の石版がはまる。
-function TabletRoom({ solvedCount, gas }: { solvedCount: number; gas: number }) {
+// 洞窟を出た先の石版の間。正面の石壁の盤（3 段 × 3 枠）に石版をはめ、全部そろうと光る。
+function TabletRoom({ filled, cleared, gas }: { filled: readonly boolean[]; cleared: boolean; gas: number }) {
+  const placedCount = filled.filter(Boolean).length
   return (
     <group>
       <StoneFloor width={12} depth={12} />
@@ -173,15 +179,18 @@ function TabletRoom({ solvedCount, gas }: { solvedCount: number; gas: number }) 
       {[-1, 1].map((side) => <StoneWall key={side} position={[side * 4.6, 2.5, 0]} size={[0.6, 5, 7]} />)}
       <mesh position={[0, 4.7, -2.89]}><planeGeometry args={[8.4, 0.5]} /><meshStandardMaterial {...paintedFrieze([4, 0.5])} /></mesh>
       <mesh position={[0, 3.2, -2.86]}><boxGeometry args={[3.2, 2.5, 0.1]} /><meshStandardMaterial color="#3e352c" roughness={0.9} /></mesh>
-      {SLOT_ROWS.map((y, row) => [-0.85, 0, 0.85].map((x) => <mesh key={`${row}-${x}`} position={[x, y + 1.2, -2.78]}>
-        <boxGeometry args={[0.6, 0.5, row < solvedCount ? 0.14 : 0.04]} />
-        <meshStandardMaterial color={row < solvedCount ? '#d9c398' : '#2a231d'} emissive={row < solvedCount ? '#6b4f22' : '#000000'} emissiveIntensity={0.6} />
-      </mesh>))}
+      {SLOT_ROWS.map((y, row) => [-0.85, 0, 0.85].map((x, col) => {
+        const on = filled[row * 3 + col]
+        return <mesh key={`${row}-${x}`} position={[x, y + 1.2, -2.78]}>
+          <boxGeometry args={[0.6, 0.5, on ? 0.14 : 0.04]} />
+          <meshStandardMaterial color={on ? '#d9c398' : '#2a231d'} emissive={cleared ? '#6b4f22' : '#000000'} emissiveIntensity={0.6} />
+        </mesh>
+      }))}
       {/* 洞窟の出口 */}
       <mesh position={[-3.2, 0.7, -2.88]}><circleGeometry args={[0.75, 20, 0, Math.PI]} /><meshBasicMaterial color="#0b0807" /></mesh>
       <mesh position={[-3.2, 0.35, -2.88]}><planeGeometry args={[1.5, 0.7]} /><meshBasicMaterial color="#0b0807" /></mesh>
       <mesh castShadow position={[0, 0.5, -1]}><boxGeometry args={[3.4, 1, 0.9]} /><meshStandardMaterial color="#8c7a62" roughness={0.9} /></mesh>
-      {Array.from({ length: 10 - solvedCount * 3 }, (_, index) => <mesh key={index} castShadow position={[-1.4 + index * 0.31, 1.03, -1 + (index % 2) * 0.12]} rotation={[-Math.PI / 2 + 0.25, 0, 0]}>
+      {Array.from({ length: 10 - placedCount }, (_, index) => <mesh key={index} castShadow position={[-1.4 + index * 0.31, 1.03, -1 + (index % 2) * 0.12]} rotation={[-Math.PI / 2 + 0.25, 0, 0]}>
         <boxGeometry args={[0.26, 0.34, 0.06]} /><meshStandardMaterial color="#cdb68c" />
       </mesh>)}
       {[-3.6, 3.6].map((x) => <Torch key={`torch-${x}`} position={[x, 3, -2.6]} intensity={12} />)}
@@ -203,13 +212,15 @@ function TabletRoom({ solvedCount, gas }: { solvedCount: number; gas: number }) 
 
 type Tile = { id: number; char: string }
 
+const emptyBoard = (): (number | null)[] => Array(9).fill(null)
+
 export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => void; onExit: () => void }) {
   const [questions] = useState(() => shuffle(caveQuestions).slice(0, 3).map(shuffleOptions))
   const [tabletSet] = useState(() => tabletSets[Math.floor(Math.random() * tabletSets.length)])
   const [tiles] = useState<Tile[]>(() => shuffle([...tabletSet.words.join(''), tabletSet.dummy]).map((char, id) => ({ id, char })))
   const [phase, setPhase] = useState<Phase>('cave')
   const [caveIndex, setCaveIndex] = useState(0)
-  const [time, setTime] = useState(QUESTION_TIME)
+  const [time, setTime] = useState(STAGE_TIME)
   const [slot, setSlot] = useState(1)
   const [placed, setPlaced] = useState<number | null>(null)
   const [placeProgress, setPlaceProgress] = useState(0)
@@ -219,10 +230,15 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
   const [fall, setFall] = useState(0)
   const [gas, setGas] = useState(0)
   const [tablets, setTablets] = useState(0)
+  const [crew, setCrew] = useState(CREW)
+  const [eliminated, setEliminated] = useState<number[]>([])
   const [hintUsed, setHintUsed] = useState(false)
   const [hintShown, setHintShown] = useState(false)
-  const [selection, setSelection] = useState<number[]>([])
-  const [solved, setSolved] = useState<{ word: string; tiles: number[] }[]>([])
+  const [board, setBoardState] = useState(emptyBoard)
+  // 素早く続けてクリックしても取りこぼさないよう、盤の最新の状態は ref でも持つ。
+  const boardRef = useRef<(number | null)[]>(board)
+  const setBoard = (next: (number | null)[]) => { boardRef.current = next; setBoardState(next) }
+  const [cleared, setCleared] = useState(false)
   const [correct, setCorrect] = useState(0)
   const [misses, setMisses] = useState(0)
   const [feedback, setFeedback] = useState('A / D で宝玉を選び、E で手を伸ばして台座に置く')
@@ -231,16 +247,20 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
   const body = useRef({ drop: 0, velocity: 0 })
   const slotRef = useRef(1)
   const clock = useRef(0)
+  const stageClock = useRef(0)
   const tabletClock = useRef(0)
   const totalElapsed = useRef(0)
   const correctRef = useRef(0)
   const missesRef = useRef(0)
+  const crewRef = useRef(CREW)
+  const eliminatedRef = useRef<number[]>([])
+  const timeUp = useRef(false)
   const failReason = useRef('')
   const warned = useRef(false)
   const finished = useRef(false)
   const transition = useRef<ReturnType<typeof setTimeout> | null>(null)
   const question = questions[caveIndex]
-  const usedTiles = new Set(solved.flatMap((item) => item.tiles))
+  const placedTiles = new Set(board.filter((id): id is number => id !== null))
   const inCave = phase === 'cave' || phase === 'placing' || phase === 'reward' || phase === 'falling'
 
   const end = (ending: 'clear' | 'gameover', reason: string) => {
@@ -256,8 +276,20 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
     setSlot(slotRef.current)
   }
 
+  // 前の挑戦者が外した色を飛ばして、隣の宝玉へ移る。
+  const step = (dir: number) => {
+    for (let next = slotRef.current + dir; next >= 0 && next <= 2; next += dir) {
+      if (!eliminatedRef.current.includes(next)) { moveTo(next); return }
+    }
+  }
+
+  const setOut = (list: number[]) => {
+    eliminatedRef.current = list
+    setEliminated(list)
+  }
+
   const place = (index: number) => {
-    if (phase !== 'cave') return
+    if (phase !== 'cave' || eliminatedRef.current.includes(index)) return
     moveTo(index)
     soundManager.play('select')
     setPlaced(index)
@@ -273,9 +305,9 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
     setHintShown(true)
   }
 
-  const startFall = (reason: string, timeUp = false) => {
+  const startFall = (reason: string, isTimeUp = false) => {
     failReason.current = reason
-    soundManager.play(timeUp ? 'timeup' : 'wrong')
+    soundManager.play(isTimeUp ? 'timeup' : 'wrong')
     setPhase('falling')
   }
 
@@ -285,9 +317,12 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.repeat || actions.current.phase !== 'cave') return
-      if (event.code === 'KeyA' || event.code === 'ArrowLeft') moveTo(slotRef.current - 1)
-      else if (event.code === 'KeyD' || event.code === 'ArrowRight') moveTo(slotRef.current + 1)
-      else if (['Digit1', 'Digit2', 'Digit3'].includes(event.code)) moveTo(Number(event.code.slice(-1)) - 1)
+      if (event.code === 'KeyA' || event.code === 'ArrowLeft') step(-1)
+      else if (event.code === 'KeyD' || event.code === 'ArrowRight') step(1)
+      else if (['Digit1', 'Digit2', 'Digit3'].includes(event.code)) {
+        const index = Number(event.code.slice(-1)) - 1
+        if (!eliminatedRef.current.includes(index)) moveTo(index)
+      }
       else if (event.code === 'KeyE') actions.current.place(slotRef.current)
       else if (event.code === 'KeyH') actions.current.showHint()
     }
@@ -308,21 +343,29 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
       // 石版の試練の制限時間は、洞窟 3 の石版を手に入れて洞窟を出るところから数える。
       if (phase === 'exit' || phase === 'tablet') tabletClock.current += rawDt
 
-      if (phase === 'cave') {
-        const remaining = Math.max(0, QUESTION_TIME - clock.current)
+      // 三つの洞窟を合わせた 10 分。洞窟 3 の石版を手にした時点で止まり、石版の試練の 90 秒に切り替わる。
+      const caveClockRuns = (phase === 'cave' || phase === 'placing' || phase === 'falling' || (phase === 'reward' && caveIndex < 2)) && !timeUp.current
+      if (caveClockRuns) {
+        stageClock.current += rawDt
+        const remaining = Math.max(0, STAGE_TIME - stageClock.current)
         setTime(remaining)
-        if (remaining <= 5 && !warned.current) { warned.current = true; soundManager.play('warning') }
+        if (remaining <= 10 && !warned.current) { warned.current = true; soundManager.play('warning') }
         if (remaining <= 0) {
-          missesRef.current += 1
-          setMisses(missesRef.current)
-          setFeedback(`時間切れ… 正解は${ORB_NAMES[question.answer]}「${question.options[question.answer]}」。${question.explanation}`)
-          startFall('時間内に宝玉を置けず、床が開いた', true)
-          return
+          timeUp.current = true
+          if (phase !== 'falling') {
+            missesRef.current += 1
+            setMisses(missesRef.current)
+            setFeedback(`時間切れ！ 10 分が過ぎた。正解は${ORB_NAMES[question.answer]}「${question.options[question.answer]}」`)
+            startFall('制限時間の 10 分が過ぎ、床が開いた', true)
+            return
+          }
         }
-      } else if (phase === 'placing') {
+      }
+
+      if (phase === 'placing') {
         const progress = Math.min(1, clock.current / PLACE_TIME)
         setPlaceProgress(progress)
-        if (progress >= 1) {
+        if (progress >= 1 && placed !== null) {
           if (placed === question.answer) {
             soundManager.play('correct')
             correctRef.current += 1
@@ -335,8 +378,17 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
             missesRef.current += 1
             setMisses(missesRef.current)
             setVerdict('wrong')
-            setFeedback(`不正解… 正解は${ORB_NAMES[question.answer]}「${question.options[question.answer]}」。${question.explanation}`)
-            startFall('宝玉の色を間違え、床が開いた')
+            crewRef.current -= 1
+            setCrew(crewRef.current)
+            setOut([...eliminatedRef.current, placed])
+            if (crewRef.current > 0) {
+              // 番組と同じく、正解は明かさない。次の挑戦者は外れた色を避けて同じ問題に挑む。
+              setFeedback(`不正解… ${ORB_NAMES[placed]}ではなかった。次の挑戦者が同じ問題に挑む（残り ${crewRef.current} 人）`)
+              startFall('宝玉の色を間違え、床が開いた')
+            } else {
+              setFeedback(`不正解… 正解は${ORB_NAMES[question.answer]}「${question.options[question.answer]}」。${question.explanation}`)
+              startFall('挑戦者が全員、洞窟の床から奈落へ落ちた')
+            }
           }
           return
         }
@@ -346,8 +398,9 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
           setPlaceProgress(0)
           setVerdict(null)
           setHintShown(false)
-          warned.current = false
+          setOut([])
           if (caveIndex === 2) {
+            warned.current = false
             soundManager.play('key')
             setFeedback('洞窟を抜け出した… 石版の間へ')
             setTime(TABLET_TIME)
@@ -356,7 +409,6 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
             setCaveIndex((value) => value + 1)
             moveTo(1)
             setFeedback(`洞窟 ${caveIndex + 2}。A / D で宝玉を選び、E で置く`)
-            setTime(QUESTION_TIME)
             setPhase('cave')
           }
           return
@@ -385,12 +437,31 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
           }
           setShakeCave((value) => Math.max(0, value - dtFall * 2))
         }
-        if (clock.current >= FALL_END) { end('gameover', failReason.current); return }
+        if (clock.current >= FALL_END) {
+          if (timeUp.current || crewRef.current <= 0) {
+            end('gameover', timeUp.current ? '制限時間の 10 分が過ぎ、床が開いた' : failReason.current)
+            return
+          }
+          // 床が閉じ、次の挑戦者が同じ洞窟に入る。
+          door.current = { angle: 0, velocity: 0 }
+          body.current = { drop: 0, velocity: 0 }
+          setFloorOpen(0)
+          setFall(0)
+          setShakeCave(0)
+          setCountdown(FALL_DELAY)
+          setPlaced(null)
+          setPlaceProgress(0)
+          setVerdict(null)
+          moveTo([0, 1, 2].find((index) => !eliminatedRef.current.includes(index)) ?? 1)
+          setFeedback(`次の挑戦者が洞窟 ${caveIndex + 1} へ。暗くなった色はもう選べない（残り ${crewRef.current} 人）`)
+          setPhase('cave')
+          return
+        }
       } else if (phase === 'exit' || phase === 'tablet') {
         const remaining = Math.max(0, TABLET_TIME - tabletClock.current)
         setTime(remaining)
         if (phase === 'exit' && clock.current >= EXIT_TIME) {
-          setFeedback('石版をクリックして３文字の熟語を３つ作れ。１枚はダミー')
+          setFeedback('石版をクリックして盤に並べろ。３文字の熟語を３段、１枚はダミー')
           setPhase('tablet')
           return
         }
@@ -401,7 +472,7 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
           setPhase('gas')
           return
         }
-      } else {
+      } else if (phase === 'gas') {
         setGas(Math.min(1, clock.current / 1.8))
         if (clock.current >= GAS_TIME) { end('gameover', '石版の試練が時間切れになり、ガスが噴き出した'); return }
       }
@@ -411,34 +482,46 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
     return () => cancelAnimationFrame(frame)
   }, [phase, caveIndex, onEnd])
 
-  const pickTile = (id: number) => {
-    if (phase !== 'tablet' || finished.current || usedTiles.has(id)) return
-    if (selection.includes(id)) { setSelection(selection.filter((item) => item !== id)); return }
-    const next = [...selection, id]
-    if (next.length < 3) { soundManager.play('select'); setSelection(next); return }
-    const word = next.map((item) => tiles[item].char).join('')
-    setSelection([])
-    if (tabletSet.words.includes(word) && !solved.some((item) => item.word === word)) {
+  // 番組と同じく、盤の 9 枠が全部埋まったときにまとめて判定する。1 語ずつの正誤は出さない。
+  const judge = (cells: (number | null)[]) => {
+    const words = [0, 1, 2].map((row) => cells.slice(row * 3, row * 3 + 3).map((id) => tiles[id as number].char).join(''))
+    if ([...words].sort().join() === [...tabletSet.words].sort().join()) {
+      finished.current = true
       soundManager.play('correct')
-      correctRef.current += 1
+      correctRef.current += 3
       setCorrect(correctRef.current)
-      const nextSolved = [...solved, { word, tiles: next }]
-      setSolved(nextSolved)
-      setFeedback(`「${word}」完成！`)
-      if (nextSolved.length === 3) {
-        finished.current = true
-        setFeedback('三つの熟語が揃った！ 秘宝の扉が開く')
-        transition.current = setTimeout(() => onEnd({ ending: 'clear', reason: '三つの洞窟を越え、石版の試練を解いた', correct: correctRef.current, misses: missesRef.current, elapsed: totalElapsed.current }), 1100)
-      }
+      setCleared(true)
+      setFeedback('三つの熟語が揃った！ 秘宝の扉が開く')
+      transition.current = setTimeout(() => onEnd({ ending: 'clear', reason: '三つの洞窟を越え、石版の試練を解いた', correct: correctRef.current, misses: missesRef.current, elapsed: totalElapsed.current }), 1100)
     } else {
       soundManager.play('wrong')
       missesRef.current += 1
       setMisses(missesRef.current)
-      setFeedback(`「${word}」は違う。組み直そう`)
+      setFeedback('揃っていない… 盤の石版をクリックして外し、組み直せ')
     }
   }
 
-  const phaseLabel = inCave ? `洞窟 ${caveIndex + 1} / 3 · 石版 ${tablets} / 10` : `石版の試練 · ${solved.length} / 3 熟語`
+  const pickTile = (id: number) => {
+    const current = boardRef.current
+    if (phase !== 'tablet' || finished.current || current.includes(id)) return
+    const index = current.indexOf(null)
+    if (index < 0) return
+    const next = [...current]
+    next[index] = id
+    setBoard(next)
+    soundManager.play('select')
+    if (next.every((cell) => cell !== null)) judge(next)
+  }
+
+  const removeTile = (index: number) => {
+    const current = boardRef.current
+    if (phase !== 'tablet' || finished.current || current[index] === null) return
+    const next = [...current]
+    next[index] = null
+    setBoard(next)
+  }
+
+  const phaseLabel = inCave ? `洞窟 ${caveIndex + 1} / 3 · 石版 ${tablets} / 10` : `石版の試練 · 盤 ${placedTiles.size} / 9`
   const caveCamera: Vec3 = phase === 'falling' && countdown <= 0 ? [0.9, 1.3, 1.1] : [0.72, 1.32, 1.3]
   const caveTarget: Vec3 = phase === 'falling' && countdown <= 0 ? [0, -1.6, -1] : [-0.2, 0.05, -3.4]
 
@@ -447,13 +530,14 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
       <div className="game-viewport cave-viewport">
         {inCave
           ? <GameCanvas key="cave" camera={caveCamera} target={caveTarget} shake={shakeCave} fog={['#0b0907', 3, 11]} daylight={0.22} follow={4}>
-            <CaveScene slot={slot} phase={phase} placed={placed} placeProgress={placeProgress} verdict={verdict} floorOpen={floorOpen} fall={fall} />
+            <CaveScene slot={slot} phase={phase} placed={placed} placeProgress={placeProgress} verdict={verdict} floorOpen={floorOpen} fall={fall} eliminated={eliminated} />
           </GameCanvas>
           : <GameCanvas key="room" camera={[0, 2.7, 6.4]} target={[0, 1.9, -1.5]} daylight={0.6}>
-            <TabletRoom solvedCount={solved.length} gas={gas} />
+            <TabletRoom filled={board.map((cell) => cell !== null)} cleared={cleared} gas={gas} />
           </GameCanvas>}
       </div>
-      <Hud label="洞窟の間" time={time} correct={correct} misses={misses} phase={phaseLabel} warningAt={inCave ? 5 : 10}>
+      <Hud label="洞窟の間" time={time} correct={correct} misses={misses} phase={phaseLabel} warningAt={inCave ? 60 : 10}>
+        <span className="key-pill">挑戦者 {'●'.repeat(crew)}{'○'.repeat(CREW - crew)}</span>
         <span className="key-pill">サポート {hintUsed ? '使用済み' : '残り 1'}</span>
       </Hud>
       <button className="exit-button" onClick={onExit}>ステージ選択へ</button>
@@ -465,17 +549,24 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
       {(phase === 'cave' || phase === 'placing' || phase === 'reward') && <div className="challenge-panel cave-panel">
         <div className="eyebrow">CAVE {caveIndex + 1} · 三択 <span>正解の色の宝玉を真実の台座へ</span></div>
         <h1>{question.prompt}</h1>
-        <div className="cave-orbs">{question.options.map((option, index) => <button key={option} className={slot === index ? 'active' : ''} disabled={phase !== 'cave'} style={{ '--orb': ORB_COLORS[index] } as React.CSSProperties} onClick={() => place(index)}>
-          <i /><small>{index + 1} · {ORB_NAMES[index]}</small>{option}
+        <div className="cave-orbs">{question.options.map((option, index) => <button key={option} className={`${slot === index ? 'active' : ''} ${eliminated.includes(index) ? 'out' : ''}`} disabled={phase !== 'cave' || eliminated.includes(index)} style={{ '--orb': ORB_COLORS[index] } as React.CSSProperties} onClick={() => place(index)}>
+          <i /><small>{index + 1} · {ORB_NAMES[index]}{eliminated.includes(index) ? ' · ✕' : ''}</small>{option}
         </button>)}</div>
         {hintShown && <p className="cave-hint">サポート：{question.hint}</p>}
         <div className="feedback" role="status">{feedback}{phase === 'cave' && !hintUsed && <button className="tablet-reset" onClick={showHint}>H · サポートを使う（1回）</button>}</div>
       </div>}
       {(phase === 'tablet' || phase === 'gas') && <div className="challenge-panel cave-panel">
-        <div className="eyebrow">FINAL · 石版の試練 <span>３文字の熟語を３つ。１枚はダミー</span></div>
-        <div className="tablet-words">{[0, 1, 2].map((index) => <div key={index} className={solved[index] ? 'filled' : ''}>{solved[index]?.word ?? (index === solved.length ? [0, 1, 2].map((i) => selection[i] !== undefined ? tiles[selection[i]].char : '・').join('') : '・・・')}</div>)}</div>
-        <div className="tablet-tiles">{tiles.map((tile) => <button key={tile.id} disabled={phase !== 'tablet' || usedTiles.has(tile.id)} className={selection.includes(tile.id) ? 'selected' : ''} onClick={() => pickTile(tile.id)}>{tile.char}</button>)}</div>
-        <div className="feedback" role="status">{feedback}{selection.length > 0 && phase === 'tablet' && <button className="tablet-reset" onClick={() => setSelection([])}>選び直す</button>}</div>
+        <div className="eyebrow">FINAL · 石版の試練 <span>３文字の熟語を３段に。１枚はダミー。９枠が埋まると判定</span></div>
+        <div className="tablet-board">{[0, 1, 2].map((row) => <div key={row} className="tablet-row">
+          <b>{row + 1}</b>
+          {[0, 1, 2].map((col) => {
+            const index = row * 3 + col
+            const id = board[index]
+            return <button key={col} className={id !== null ? 'filled' : ''} disabled={phase !== 'tablet' || id === null || cleared} onClick={() => removeTile(index)}>{id !== null ? tiles[id].char : ''}</button>
+          })}
+        </div>)}</div>
+        <div className="tablet-tiles">{tiles.map((tile) => <button key={tile.id} disabled={phase !== 'tablet' || placedTiles.has(tile.id) || cleared} onClick={() => pickTile(tile.id)}>{tile.char}</button>)}</div>
+        <div className="feedback" role="status">{feedback}{placedTiles.size > 0 && phase === 'tablet' && !cleared && <button className="tablet-reset" onClick={() => setBoard(emptyBoard())}>全部外す</button>}</div>
       </div>}
     </div>
   )
