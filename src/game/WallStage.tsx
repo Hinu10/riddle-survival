@@ -58,7 +58,7 @@ export function WallStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
           <WallCorridor length={23} back={-14} />
           {[-1, 1].map(side => <group key={side} position={[side * (2.25 - game.closing * 1.55), 0, -5]}><SlidingWall side={side} length={11} /></group>)}
           <mesh position={[0, 0.02, -11]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[4, 2]} /><meshStandardMaterial color="#5cd9bd" emissive="#168b7d" /></mesh>
-          <Player position={[0, 0, playerZ]} speed={game.walk} facing={Math.PI} />
+          <Player position={[0, 0, playerZ]} speed={game.walk} facing={Math.PI} shirt={paint[active]} />
         </>}
       </GameCanvas>
     </div>

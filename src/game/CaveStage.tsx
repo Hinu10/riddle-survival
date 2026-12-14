@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Quaternion, Vector3 } from 'three'
-import { Dust, GameCanvas, Hud, Player, StoneFloor, StoneWall, Torch } from './components'
+import { CrewPill, Dust, GameCanvas, Hud, Player, crewShirt, StoneFloor, StoneWall, Torch } from './components'
 import { G, hingeAcceleration } from './physics'
 import { caveRock, paintedFrieze } from './textures'
 import { caveQuestions, shuffle, shuffleOptions, tabletSets } from './data'
@@ -32,7 +32,6 @@ const TABLET_REWARD = [3, 3, 4] as const
 // うつぶせの挑戦者の顔の前にある「真実の台座」。
 const PEDESTAL: Vec3 = [0, 0.62, -2.85]
 const SKIN = '#d3a577'
-const SHIRT = '#3c6973'
 const PANTS = '#2a343d'
 
 const TUNNEL_ROCKS = Array.from({ length: 34 }, (_, i) => {
@@ -72,10 +71,10 @@ function Limb({ from, to, radius, color }: { from: Vec3; to: Vec3; radius: numbe
 }
 
 // うつぶせで顔だけを上げ、右手を宝玉へ伸ばす挑戦者。位置は胸の下（落とし穴の中央）が原点。
-function ProneFigure({ hand }: { hand: Vec3 }) {
+function ProneFigure({ hand, shirt }: { hand: Vec3; shirt: string }) {
   return (
     <group>
-      <mesh castShadow position={[0, 0.3, -0.35]} rotation={[Math.PI / 2, 0, 0]}><capsuleGeometry args={[0.3, 0.85, 5, 12]} /><meshStandardMaterial color={SHIRT} roughness={0.8} /></mesh>
+      <mesh castShadow position={[0, 0.3, -0.35]} rotation={[Math.PI / 2, 0, 0]}><capsuleGeometry args={[0.3, 0.85, 5, 12]} /><meshStandardMaterial color={shirt} roughness={0.8} /></mesh>
       {[-1, 1].map((side) => <Limb key={side} from={[side * 0.16, 0.2, 0.3]} to={[side * 0.2, 0.14, 1.35]} radius={0.15} color={PANTS} />)}
       <Limb from={[0, 0.42, -0.95]} to={[0, 0.55, -1.15]} radius={0.11} color={SKIN} />
       <group position={[0, 0.64, -1.25]}>
@@ -89,8 +88,8 @@ function ProneFigure({ hand }: { hand: Vec3 }) {
   )
 }
 
-function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fall, eliminated }: {
-  slot: number; phase: Phase; placed: number | null; placeProgress: number; verdict: 'correct' | 'wrong' | null; floorOpen: number; fall: number; eliminated: readonly number[]
+function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fall, eliminated, turn }: {
+  slot: number; phase: Phase; placed: number | null; placeProgress: number; verdict: 'correct' | 'wrong' | null; floorOpen: number; fall: number; eliminated: readonly number[]; turn: number
 }) {
   const angle = floorOpen
   const rock = caveRock([1, 1])
@@ -161,7 +160,7 @@ function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fal
       <Dust scale={[4, 1.4, 6]} position={[0, 0.9, -1.5]} count={60} />
 
       <group position={[0, -fall, bodyZ]} rotation={[Math.min(1, fall / 3) * 0.6, 0, 0]}>
-        <ProneFigure hand={hand} />
+        <ProneFigure hand={hand} shirt={crewShirt(turn)} />
       </group>
     </group>
   )
@@ -170,7 +169,7 @@ function CaveScene({ slot, phase, placed, placeProgress, verdict, floorOpen, fal
 const SLOT_ROWS = [1.95, 1.3, 0.65] as const
 
 // 洞窟を出た先の石版の間。正面の石壁の盤（3 段 × 3 枠）に石版をはめ、全部そろうと光る。
-function TabletRoom({ filled, cleared, gas }: { filled: readonly boolean[]; cleared: boolean; gas: number }) {
+function TabletRoom({ filled, cleared, gas, turn }: { filled: readonly boolean[]; cleared: boolean; gas: number; turn: number }) {
   const placedCount = filled.filter(Boolean).length
   return (
     <group>
@@ -205,7 +204,7 @@ function TabletRoom({ filled, cleared, gas }: { filled: readonly boolean[]; clea
           </mesh>
         })}
       </group>))}
-      <Player position={[0, 0, 1.4]} />
+      <Player position={[0, 0, 1.4]} shirt={crewShirt(turn)} />
     </group>
   )
 }
@@ -231,6 +230,8 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
   const [gas, setGas] = useState(0)
   const [tablets, setTablets] = useState(0)
   const [crew, setCrew] = useState(CREW)
+  // いま洞窟にいる挑戦者（0 から）。人数は不正解の瞬間に減るが、服の色は次の人が入ってから変える。
+  const [turn, setTurn] = useState(0)
   const [eliminated, setEliminated] = useState<number[]>([])
   const [hintUsed, setHintUsed] = useState(false)
   const [hintShown, setHintShown] = useState(false)
@@ -452,6 +453,7 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
           setPlaced(null)
           setPlaceProgress(0)
           setVerdict(null)
+          setTurn(CREW - crewRef.current)
           moveTo([0, 1, 2].find((index) => !eliminatedRef.current.includes(index)) ?? 1)
           setFeedback(`次の挑戦者が洞窟 ${caveIndex + 1} へ。暗くなった色はもう選べない（残り ${crewRef.current} 人）`)
           setPhase('cave')
@@ -530,14 +532,14 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
       <div className="game-viewport cave-viewport">
         {inCave
           ? <GameCanvas key="cave" camera={caveCamera} target={caveTarget} shake={shakeCave} fog={['#0b0907', 3, 11]} daylight={0.22} follow={4}>
-            <CaveScene slot={slot} phase={phase} placed={placed} placeProgress={placeProgress} verdict={verdict} floorOpen={floorOpen} fall={fall} eliminated={eliminated} />
+            <CaveScene slot={slot} phase={phase} placed={placed} placeProgress={placeProgress} verdict={verdict} floorOpen={floorOpen} fall={fall} eliminated={eliminated} turn={turn} />
           </GameCanvas>
           : <GameCanvas key="room" camera={[0, 2.7, 6.4]} target={[0, 1.9, -1.5]} daylight={0.6}>
-            <TabletRoom filled={board.map((cell) => cell !== null)} cleared={cleared} gas={gas} />
+            <TabletRoom filled={board.map((cell) => cell !== null)} cleared={cleared} gas={gas} turn={turn} />
           </GameCanvas>}
       </div>
       <Hud label="洞窟の間" time={time} correct={correct} misses={misses} phase={phaseLabel} warningAt={inCave ? 60 : 10}>
-        <span className="key-pill">挑戦者 {'●'.repeat(crew)}{'○'.repeat(CREW - crew)}</span>
+        <CrewPill used={CREW - crew} />
         <span className="key-pill">サポート {hintUsed ? '使用済み' : '残り 1'}</span>
       </Hud>
       <button className="exit-button" onClick={onExit}>ステージ選択へ</button>

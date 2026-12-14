@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { GameCanvas, Hud, Player, Segment, Torch, type Vec3 } from './components'
+import { CrewPill, GameCanvas, Hud, Player, crewShirt, Segment, Torch, type Vec3 } from './components'
 import { G } from './physics'
 import { masonry } from './textures'
 import { floorFinalQuestions, floorQuestions, floorKana, matchesFloorAnswer, shuffle, shuffleOptions } from './data'
@@ -96,7 +96,7 @@ const freshSim = (): Sim => {
   }
 }
 
-function FloorScene({ sim, phase, ball, out }: { sim: Sim; phase: Phase; ball: number | null; out: readonly number[] }) {
+function FloorScene({ sim, phase, ball, out, turn }: { sim: Sim; phase: Phase; ball: number | null; out: readonly number[]; turn: number }) {
   const tilt = sim.tilt
   const tiltRad = rad(tilt)
   const top = slopePoint(SLOPE_LENGTH, tilt)
@@ -181,7 +181,7 @@ function FloorScene({ sim, phase, ball, out }: { sim: Sim; phase: Phase; ball: n
     <Torch position={[2.9, 10, -4]} intensity={14} distance={14} />
 
     <group position={[sim.x, sim.y, sim.z]} rotation={[lean, 0, 0]}>
-      <Player speed={sim.mode === 'stand' ? sim.speed : 0} facing={onRope ? 0 : sim.facing} pose={pose} />
+      <Player speed={sim.mode === 'stand' ? sim.speed : 0} facing={onRope ? 0 : sim.facing} pose={pose} shirt={crewShirt(turn)} />
       {/* 腰のポシェットの玉 */}
       {ball !== null && (phase === 'choose' || phase === 'final') && <mesh position={[0.2, 0.95, 0.1]}><sphereGeometry args={[0.07, 12, 10]} /><meshStandardMaterial color={BALLS[ball].color} emissive={BALLS[ball].color} emissiveIntensity={0.4} /></mesh>}
     </group>
@@ -583,10 +583,10 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
 
   return <div className="play-screen">
     <div className="game-viewport"><GameCanvas camera={camera} target={target} follow={3.5} shake={phase === 'collapse' ? 0.5 : s.mode === 'slide' ? 0.25 : 0}>
-      <FloorScene sim={s} phase={phase} ball={ball} out={outBalls} />
+      <FloorScene sim={s} phase={phase} ball={ball} out={outBalls} turn={3 - lives} />
     </GameCanvas></div>
     <Hud label="傾く床の間" time={time} correct={correct} misses={misses} warningAt={phase === 'climb' ? 60 : 20} phase={phaseLabel}>
-      <span className="key-pill">挑戦者 {'●'.repeat(lives)}{'○'.repeat(3 - lives)}</span>
+      <CrewPill used={3 - lives} />
     </Hud>
     <div className="tilt-gauge" aria-label={`床の傾き ${s.tilt.toFixed(1)} 度`}><small>TILT</small><strong>{s.tilt.toFixed(1)}°</strong><i style={{ transform: `rotate(${-s.tilt}deg)` }} /></div>
     <button className="exit-button" onClick={onExit}>ステージ選択へ</button>

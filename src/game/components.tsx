@@ -6,6 +6,7 @@ import { ACESFilmicToneMapping, Group, PCFSoftShadowMap, PointLight, Quaternion,
 import type { Mesh, MeshBasicMaterial } from 'three'
 import { masonry, paintedFrieze } from './textures'
 import { soundManager } from './sound'
+import { colors as crewNames, paint as crewPaint } from './wallGame'
 
 export type Vec3 = [number, number, number]
 
@@ -132,9 +133,19 @@ const SHIRT = '#4a6a6f'
 const PANTS = '#3a3f44'
 const BOOTS = '#2a2420'
 
+// 挑戦者 3 人の服の色（壁の間の赤・青・黄と同じ）。何番目の挑戦者かで決まる。
+export const crewShirt = (turn: number) => crewPaint[Math.max(0, Math.min(crewPaint.length - 1, turn))]
+
+// HUD の「挑戦者」表示。used 人が脱落済みで、残りの人をそれぞれの色の ● で示す。
+export function CrewPill({ used }: { used: number }) {
+  return <span className="key-pill">挑戦者 {crewPaint.map((color, index) => index < used
+    ? <span key={index} aria-label={`${crewNames[index]}（脱落）`}>○</span>
+    : <span key={index} style={{ color }} aria-label={crewNames[index]}>●</span>)}</span>
+}
+
 // 身長およそ 1.75 m の人型。関節ごとに回転でき、歩行周期・ぶら下がり・身構えの姿勢を取る。
 // speed は移動の速さ（m/s）、pose は姿勢、lean は体の前後の傾き。
-export function Player({ position = [0, 0, 0], speed = 0, pose = 'stand', lean = 0, facing = Math.PI }: { position?: Vec3; speed?: number; pose?: 'stand' | 'hang' | 'brace' | 'fall'; lean?: number; facing?: number }) {
+export function Player({ position = [0, 0, 0], speed = 0, pose = 'stand', lean = 0, facing = Math.PI, shirt = SHIRT }: { position?: Vec3; speed?: number; pose?: 'stand' | 'hang' | 'brace' | 'fall'; lean?: number; facing?: number; shirt?: string }) {
   const phase = useRef(0)
   const parts = useRef<Record<string, Group | null>>({})
   const set = (name: string) => (node: Group | null) => { parts.current[name] = node }
@@ -188,7 +199,7 @@ export function Player({ position = [0, 0, 0], speed = 0, pose = 'stand', lean =
   )
   const arm = (side: number, name: 'L' | 'R') => (
     <group ref={set(`shoulder${name}`)} position={[side * 0.21, 1.42, 0]}>
-      <mesh castShadow position={[0, -0.14, 0]}><capsuleGeometry args={[0.052, 0.2, 4, 10]} /><meshStandardMaterial color={SHIRT} roughness={0.9} /></mesh>
+      <mesh castShadow position={[0, -0.14, 0]}><capsuleGeometry args={[0.052, 0.2, 4, 10]} /><meshStandardMaterial color={shirt} roughness={0.9} /></mesh>
       <group ref={set(`elbow${name}`)} position={[0, -0.29, 0]}>
         <mesh castShadow position={[0, -0.13, 0]}><capsuleGeometry args={[0.042, 0.2, 4, 10]} /><meshStandardMaterial color={SKIN} roughness={0.75} /></mesh>
         <mesh castShadow position={[0, -0.29, 0]}><sphereGeometry args={[0.048, 10, 8]} /><meshStandardMaterial color={SKIN} roughness={0.75} /></mesh>
@@ -199,7 +210,7 @@ export function Player({ position = [0, 0, 0], speed = 0, pose = 'stand', lean =
     <group position={position} rotation={[0, facing, 0]}>
       <group ref={set('body')}>
         <group ref={set('chest')}>
-          <mesh castShadow position={[0, 1.2, 0]} scale={[1, 1, 0.68]}><capsuleGeometry args={[0.17, 0.36, 6, 14]} /><meshStandardMaterial color={SHIRT} roughness={0.92} /></mesh>
+          <mesh castShadow position={[0, 1.2, 0]} scale={[1, 1, 0.68]}><capsuleGeometry args={[0.17, 0.36, 6, 14]} /><meshStandardMaterial color={shirt} roughness={0.92} /></mesh>
           <mesh castShadow position={[0, 0.94, 0]} scale={[1, 0.7, 0.75]}><sphereGeometry args={[0.165, 14, 10]} /><meshStandardMaterial color={PANTS} roughness={0.9} /></mesh>
         </group>
         <mesh castShadow position={[0, 1.52, 0]}><cylinderGeometry args={[0.05, 0.055, 0.1, 10]} /><meshStandardMaterial color={SKIN} /></mesh>
