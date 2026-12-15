@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CrewPill, GameCanvas, Hud, Player, crewShirt, Segment, Torch, type Vec3 } from './components'
+import { CrewPill, GameCanvas, Hud, Player, crewNames, crewShirt, Segment, Torch, type Vec3 } from './components'
 import { G } from './physics'
 import { masonry } from './textures'
 import { floorFinalQuestions, floorQuestions, floorKana, matchesFloorAnswer, shuffle, shuffleOptions } from './data'
@@ -15,16 +15,18 @@ const SLOPE_LENGTH = 13
 const SLOPE_WIDTH = 5.6
 const LEDGE_DEPTH = 0.75
 // 番組と同じく、一番下の横幅いっぱいのスタート台から登り始める（0 番）。
-// ゾーンの足場は左右の壁ぎわの角に、対岸へ交互に出る（第１ゾーンは左下、第２は右、第３は左上）。
+// ゾーンの足場は左右の壁ぎわの角に、対岸へ交互に出る（番組の画で第１ゾーンは右下、第２は左、第３は右上）。
 const LEDGE_W = 1.5
 const LEDGE_X = SLOPE_WIDTH / 2 - LEDGE_W / 2
 const LEDGES = [
   { s: 0.45, x: 0, w: SLOPE_WIDTH - 0.6 },
-  { s: 2.4, x: -LEDGE_X, w: LEDGE_W },
-  { s: 4.5, x: LEDGE_X, w: LEDGE_W },
-  { s: 6.5, x: -LEDGE_X, w: LEDGE_W },
+  { s: 2.4, x: LEDGE_X, w: LEDGE_W },
+  { s: 4.5, x: -LEDGE_X, w: LEDGE_W },
+  { s: 6.5, x: LEDGE_X, w: LEDGE_W },
 ] as const
 const NORMA = [3, 2, 1] as const
+// 問題番号はゾーンごとに 1 から数える。各ゾーンの最初の問題が、出題順の何番目か。
+const ZONE_FIRST = [0, NORMA[0], NORMA[0] + NORMA[1]] as const
 // 最上段（第３ゾーン）の足場の番号。
 const TOP = 3
 // 始めは平らな床が、30° まで傾いてから 10 分の計測が始まる（毎秒の増え方）。
@@ -43,19 +45,28 @@ const WALK = 1.8
 const DASH = 3.9
 const JUMP_UP = 5.95
 const JUMP_FORWARD = 1.85
+const BODY_HEIGHT = 1.75
 // ロープ：上端の金具から斜面に沿って垂れる。下のレリーフの口に玉を入れ、隣のボタンで解答する。
-const ROPE = { x: -1.6, s: 12.4 }
-const LANDING = { x: -LEDGE_X, s: 4.2 }
-const RELIEF = { x: LANDING.x + 0.58, s: LANDING.s }
-const atBalls = (s: Sim) => s.mode === 'rope' && s.x >= LEDGE_X - 0.65 && Math.abs(s.ropeS - LEDGES[TOP].s) < 0.8
+// 玉の台は第３ゾーンの対岸、最後の足場は第３ゾーンの真下に出る。
+const ROPE = { x: 1.6, s: 12.4 }
+const LANDING = { x: LEDGE_X, s: 4.2 }
+const RELIEF = { x: LANDING.x - 0.58, s: LANDING.s }
+const BALL_X = -LEDGE_X
 const BALLS = [
   { name: '赤', color: '#d84a3c' },
   { name: '青', color: '#3f7fd6' },
   { name: '黄', color: '#e6c040' },
 ] as const
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+// 挑戦者は 3 人（赤・青・黄）。最初は赤を操作し、残りの 2 人は COM が動かす。
+const CREW = 3
+const START_X = [0, -1.3, 1.3]
+// COM が跳び移りに失敗する割合。番組のように、仲間もときどき足を滑らせる。
+const COM_FAIL = 0.15
+const COM_LEAP_TIME = 1.05
 
 const rad = (deg: number) => deg * Math.PI / 180
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
 // 斜面上の点（下端からの距離 s）の、世界座標での高さと奥行き。
 const slopePoint = (s: number, tilt: number) => ({ y: HINGE.y + s * Math.sin(rad(tilt)), z: HINGE.z - s * Math.cos(rad(tilt)) })
 const slopeYAt = (z: number, tilt: number) => HINGE.y + (HINGE.z - z) * Math.tan(rad(tilt))
@@ -66,9 +77,13 @@ const ledgeBox = (index: number, tilt: number, out = 1) => {
   return { top: base.y, back: base.z, front: base.z + LEDGE_DEPTH * out, x: ledge.x, w: ledge.w }
 }
 
-type Mode = 'stand' | 'air' | 'slide' | 'abyss' | 'rope' | 'landing'
+// stand：足場の上、air：跳躍中、leap：COM の跳び移り（決まった軌道で動く）、slide：斜面を滑る、
+// abyss：奈落へ落下中、rope：ロープにつかまる、landing：最後の足場の上、gone：脱落済み。
+type Mode = 'stand' | 'air' | 'leap' | 'slide' | 'abyss' | 'rope' | 'landing' | 'gone'
 type Phase = 'rise' | 'climb' | 'choose' | 'final' | 'judge' | 'drop' | 'level' | 'collapse'
-type Sim = {
+type Leap = { from: Vec3; to: Vec3; t: number; target: number; fail: boolean; slideS: number }
+type Body = {
+  id: number
   mode: Mode
   x: number; y: number; z: number
   vx: number; vy: number; vz: number
@@ -78,34 +93,61 @@ type Sim = {
   facing: number
   speed: number
   dash: boolean
+  ropeS: number
+  abyssTime: number
+  // 足場が引っ込んで落ちた人。斜面を滑っても、もう下の足場には引っかからない。
+  doomed: boolean
+  // COM：次に動き出すまでの待ち時間と、跳び移りの軌道。
+  wait: number
+  leap: Leap | null
+}
+type World = {
   tilt: number
   reveal: number[]
   retract: number
   // 坂落ちの試練の「最後の足場」のせり出し（0〜1）。
   landing: number
-  ropeS: number
-  abyssTime: number
 }
 
-const freshSim = (): Sim => {
+const freshBodies = (): Body[] => Array.from({ length: CREW }, (_, id) => {
   const box = ledgeBox(0, START_TILT)
   return {
-    mode: 'stand', x: LEDGES[0].x, y: box.top, z: box.back + LEDGE_DEPTH * 0.5,
+    id, mode: 'stand', x: START_X[id], y: box.top, z: box.back + LEDGE_DEPTH * 0.5,
     vx: 0, vy: 0, vz: 0, s: 0, vs: 0, ledge: 0, lastLedge: 0, facing: Math.PI, speed: 0, dash: false,
-    tilt: 0, reveal: [1, 1, 0, 0], retract: 0, landing: 0, ropeS: ROPE.s, abyssTime: 0,
+    ropeS: ROPE.s, abyssTime: 0, doomed: false, wait: 0.8 + id * 0.7, leap: null,
   }
+})
+const freshWorld = (): World => ({ tilt: 0, reveal: [1, 1, 0, 0], retract: 0, landing: 0 })
+const atBalls = (b: Body) => b.mode === 'rope' && b.x <= BALL_X + 0.65 && Math.abs(b.ropeS - LEDGES[TOP].s) < 0.8
+// まだ動ける（落ちている最中でも脱落済みでもない）人。
+const active = (b: Body) => b.mode !== 'gone' && b.mode !== 'abyss' && !b.doomed
+
+function CrewMember({ body, tilt, carry }: { body: Body; tilt: number; carry: number | null }) {
+  if (body.mode === 'gone') return null
+  const tiltRad = rad(tilt)
+  const onRope = body.mode === 'rope'
+  const sliding = body.mode === 'slide'
+  const pose = onRope ? 'hang' : sliding || body.mode === 'abyss' ? 'fall' : body.mode === 'air' || body.mode === 'leap' ? 'brace' : 'stand'
+  // 斜面に沿ってすべる・ロープで下るときは、体を斜面と平行に近づける。
+  const lean = sliding ? -(Math.PI / 2 - tiltRad) * 0.8 : onRope ? -tiltRad * 0.6 : 0
+  // 滑っている間は、背中が斜面に埋まらないよう斜面の法線方向へ浮かせる。
+  const lift = sliding ? 0.14 : 0
+  return <group position={[body.x, body.y + lift * Math.cos(tiltRad), body.z + lift * Math.sin(tiltRad)]} rotation={[lean, 0, 0]}>
+    <Player speed={body.mode === 'stand' ? body.speed : 0} facing={onRope ? 0 : body.facing} pose={pose} shirt={crewShirt(body.id)} />
+    {/* 腰のポシェットの玉 */}
+    {carry !== null && <mesh position={[0.2, 0.95, 0.1]}><sphereGeometry args={[0.07, 12, 10]} /><meshStandardMaterial color={BALLS[carry].color} emissive={BALLS[carry].color} emissiveIntensity={0.4} /></mesh>}
+  </group>
 }
 
-function FloorScene({ sim, phase, ball, out, turn }: { sim: Sim; phase: Phase; ball: number | null; out: readonly number[]; turn: number }) {
-  const tilt = sim.tilt
+function FloorScene({ world, bodies, ctrl, phase, ball, out }: { world: World; bodies: Body[]; ctrl: number; phase: Phase; ball: number | null; out: readonly number[] }) {
+  const tilt = world.tilt
   const tiltRad = rad(tilt)
   const top = slopePoint(SLOPE_LENGTH, tilt)
   const ropeTop = slopePoint(ROPE.s + 0.3, tilt)
   const relief = slopePoint(RELIEF.s, tilt)
-  const onRope = sim.mode === 'rope'
-  const pose = sim.mode === 'rope' ? 'hang' : sim.mode === 'slide' || sim.mode === 'abyss' ? 'fall' : sim.mode === 'air' ? 'brace' : 'stand'
-  // 斜面に沿ってすべる・ロープで下るときは、体を斜面と平行に近づける。
-  const lean = sim.mode === 'slide' ? -(Math.PI / 2 - tiltRad) * 0.8 : onRope ? -tiltRad * 0.6 : 0
+  const hero = bodies[ctrl]
+  const onRope = hero.mode === 'rope'
+  const ballDeck = slopePoint(LEDGES[TOP].s, tilt)
   return <>
     {/* 傾く斜面：蝶番を軸に回る一枚板。磨いた花崗岩で、よく滑る */}
     <group position={[0, HINGE.y, HINGE.z]} rotation={[tiltRad, 0, 0]}>
@@ -121,15 +163,15 @@ function FloorScene({ sim, phase, ball, out, turn }: { sim: Sim; phase: Phase; b
 
     {/* 足場：斜面から水平に突き出す青銅縁の棚と、つかまる取っ手 */}
     {LEDGES.map((ledge, index) => {
-      const out = sim.reveal[index] * (1 - sim.retract)
-      if (out < 0.02) return null
-      const box = ledgeBox(index, tilt, out)
-      const depth = LEDGE_DEPTH * out
-      const active = index === sim.ledge && phase === 'climb'
+      const outness = world.reveal[index] * (1 - world.retract)
+      if (outness < 0.02) return null
+      const box = ledgeBox(index, tilt, outness)
+      const depth = LEDGE_DEPTH * outness
+      const lit = index === hero.ledge && phase === 'climb'
       return <group key={index}>
         <mesh castShadow receiveShadow position={[ledge.x, box.top - 0.09, box.back + depth / 2]}>
           <boxGeometry args={[ledge.w, 0.18, depth]} />
-          <meshPhysicalMaterial color={active ? '#ffe7b8' : '#dcd6cc'} roughness={0.2} clearcoat={0.8} emissive={active ? '#3a2408' : '#000000'} />
+          <meshPhysicalMaterial color={lit ? '#ffe7b8' : '#dcd6cc'} roughness={0.2} clearcoat={0.8} emissive={lit ? '#3a2408' : '#000000'} />
         </mesh>
         <mesh position={[ledge.x, box.top - 0.18 - depth * Math.tan(tiltRad) / 2, box.back + depth * 0.35]} rotation={[tiltRad, 0, 0]}><boxGeometry args={[ledge.w * 0.9, 0.12, depth * 0.8]} /><meshStandardMaterial color="#9a958c" /></mesh>
         <mesh castShadow position={[ledge.x, box.top + 1.05, box.back + 0.04]} rotation={[0, 0, Math.PI / 2]}><torusGeometry args={[0.2, 0.03, 8, 20, Math.PI]} /><meshStandardMaterial color="#b9bcc0" metalness={0.9} roughness={0.25} /></mesh>
@@ -141,35 +183,33 @@ function FloorScene({ sim, phase, ball, out, turn }: { sim: Sim; phase: Phase; b
     <mesh castShadow position={[ROPE.x, ropeTop.y + 0.25, ropeTop.z]}><boxGeometry args={[0.5, 0.4, 0.4]} /><meshStandardMaterial color="#6e5634" metalness={0.8} roughness={0.4} /></mesh>
     {phase === 'climb' && <mesh position={[ROPE.x, ropeTop.y + 0.25, ropeTop.z + 0.22]}><boxGeometry args={[0.2, 0.2, 0.05]} /><meshStandardMaterial color="#c02b20" emissive="#601010" /></mesh>}
     {onRope
-      ? <Segment from={[ROPE.x, ropeTop.y + 0.1, ropeTop.z]} to={[sim.x, sim.y + 1.7, sim.z + 0.05]} radius={0.025} color="#c8b080" capsule={false} />
+      ? <Segment from={[ROPE.x, ropeTop.y + 0.1, ropeTop.z]} to={[hero.x, hero.y + 1.7, hero.z + 0.05]} radius={0.025} color="#c8b080" capsule={false} />
       : (() => {
         const low = slopePoint(LEDGES[TOP].s + 0.3, tilt)
         return <Segment from={[ROPE.x, ropeTop.y + 0.1, ropeTop.z]} to={[ROPE.x, low.y + 0.9, low.z + 0.1]} radius={0.025} color="#c8b080" capsule={false} />
       })()}
 
-    {phase !== 'climb' && phase !== 'rise' && <>
-      <group position={[LEDGE_X, slopePoint(LEDGES[TOP].s, tilt).y + 0.8, slopePoint(LEDGES[TOP].s, tilt).z + 0.35]}>
+    {/* 坂落ちの試練の仕掛けは、第３ゾーンのノルマを達成してから出す（時間切れで引っ込むときには出さない） */}
+    {(world.landing > 0.01 || (phase !== 'climb' && phase !== 'rise' && phase !== 'collapse')) && <>
+      <group position={[BALL_X, ballDeck.y + 0.8, ballDeck.z + 0.35]}>
         <mesh><boxGeometry args={[1.5, 0.2, 0.65]} /><meshStandardMaterial color="#a87938" /></mesh>
-        {BALLS.map((b, i) => ball !== i && !out.includes(i) && <mesh key={i} position={[(i-1)*0.44, 0.31, 0]}>
+        {BALLS.map((b, i) => ball !== i && !out.includes(i) && <mesh key={i} position={[(i - 1) * 0.44, 0.31, 0]}>
           <sphereGeometry args={[0.21, 24, 16]} /><meshStandardMaterial color={b.color} emissive={b.color} emissiveIntensity={0.6} />
         </mesh>)}
       </group>
       {/* 最後の足場：第３ゾーンのノルマ達成後にせり出し、不正解で引っ込む */}
-      <mesh position={[LANDING.x, relief.y - 0.12, relief.z + 0.5 * sim.landing * (1 - sim.retract)]} scale={[1, 1, Math.max(0.001, sim.landing * (1 - sim.retract))]}>
+      <mesh position={[LANDING.x, relief.y - 0.12, relief.z + 0.5 * world.landing * (1 - world.retract)]} scale={[1, 1, Math.max(0.001, world.landing * (1 - world.retract))]}>
         <boxGeometry args={[LEDGE_W, 0.24, 1]} /><meshStandardMaterial color="#ffcb61" emissive="#754312" />
       </mesh>
-    </>}
-    {phase !== 'climb' && phase !== 'rise' && <>
-    {/* 下の顔のレリーフ：口に玉をはめ、隣の四角いボタンで解答 */}
-    <group position={[RELIEF.x, relief.y + 0.75, relief.z + 0.25]}>
-      <mesh castShadow><boxGeometry args={[1.3, 1.4, 0.3]} /><meshStandardMaterial {...masonry('sandstone', [1, 1])} /></mesh>
-      <mesh position={[0, 0.08, 0.18]} scale={[1, 1.2, 0.5]}><sphereGeometry args={[0.45, 24, 18]} /><meshStandardMaterial color="#b89466" roughness={0.7} /></mesh>
-      {[-1, 1].map((side) => <mesh key={side} position={[side * 0.16, 0.24, 0.4]}><sphereGeometry args={[0.06, 10, 8]} /><meshBasicMaterial color="#20140c" /></mesh>)}
-      <mesh position={[0, -0.16, 0.39]}><circleGeometry args={[0.12, 20]} /><meshBasicMaterial color="#0a0604" /></mesh>
-      {phase === 'judge' && ball !== null && <mesh position={[0, -0.16, 0.38]}><sphereGeometry args={[0.1, 16, 12]} /><meshStandardMaterial color={BALLS[ball].color} emissive={BALLS[ball].color} emissiveIntensity={0.6} /></mesh>}
-      <mesh position={[0.48, -0.45, 0.17]}><boxGeometry args={[0.2, 0.2, 0.08]} /><meshStandardMaterial color="#c02b20" emissive={phase === 'judge' ? '#ff3020' : '#401008'} /></mesh>
-    </group>
-
+      {/* 下の顔のレリーフ：口に玉をはめ、隣の四角いボタンで解答 */}
+      <group position={[RELIEF.x, relief.y + 0.75, relief.z + 0.25]}>
+        <mesh castShadow><boxGeometry args={[1.3, 1.4, 0.3]} /><meshStandardMaterial {...masonry('sandstone', [1, 1])} /></mesh>
+        <mesh position={[0, 0.08, 0.18]} scale={[1, 1.2, 0.5]}><sphereGeometry args={[0.45, 24, 18]} /><meshStandardMaterial color="#b89466" roughness={0.7} /></mesh>
+        {[-1, 1].map((side) => <mesh key={side} position={[side * 0.16, 0.24, 0.4]}><sphereGeometry args={[0.06, 10, 8]} /><meshBasicMaterial color="#20140c" /></mesh>)}
+        <mesh position={[0, -0.16, 0.39]}><circleGeometry args={[0.12, 20]} /><meshBasicMaterial color="#0a0604" /></mesh>
+        {phase === 'judge' && ball !== null && <mesh position={[0, -0.16, 0.38]}><sphereGeometry args={[0.1, 16, 12]} /><meshStandardMaterial color={BALLS[ball].color} emissive={BALLS[ball].color} emissiveIntensity={0.6} /></mesh>}
+        <mesh position={[-0.48, -0.45, 0.17]}><boxGeometry args={[0.2, 0.2, 0.08]} /><meshStandardMaterial color="#c02b20" emissive={phase === 'judge' ? '#ff3020' : '#401008'} /></mesh>
+      </group>
     </>}
     {/* 奈落：斜面の下と手前は底の見えない穴 */}
     <mesh position={[0, -7, 2]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[30, 30]} /><meshStandardMaterial color="#020101" /></mesh>
@@ -180,30 +220,31 @@ function FloorScene({ sim, phase, ball, out, turn }: { sim: Sim; phase: Phase; b
     <Torch position={[-2.9, 10, -4]} intensity={14} distance={14} />
     <Torch position={[2.9, 10, -4]} intensity={14} distance={14} />
 
-    <group position={[sim.x, sim.y, sim.z]} rotation={[lean, 0, 0]}>
-      <Player speed={sim.mode === 'stand' ? sim.speed : 0} facing={onRope ? 0 : sim.facing} pose={pose} shirt={crewShirt(turn)} />
-      {/* 腰のポシェットの玉 */}
-      {ball !== null && (phase === 'choose' || phase === 'final') && <mesh position={[0.2, 0.95, 0.1]}><sphereGeometry args={[0.07, 12, 10]} /><meshStandardMaterial color={BALLS[ball].color} emissive={BALLS[ball].color} emissiveIntensity={0.4} /></mesh>}
-    </group>
+    {bodies.map((body) => <CrewMember key={body.id} body={body} tilt={tilt}
+      carry={body.id === ctrl && ball !== null && (phase === 'choose' || phase === 'final') ? ball : null} />)}
     {/* 足元の影 */}
-    {(sim.mode === 'air' || sim.mode === 'stand') && <mesh position={[sim.x, Math.max(slopeYAt(sim.z, tilt), standingTop(sim)) + 0.02, sim.z]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.26, 20]} /><meshBasicMaterial color="#000000" transparent opacity={0.4} depthWrite={false} /></mesh>}
+    {bodies.map((body) => (body.mode === 'air' || body.mode === 'stand' || body.mode === 'leap') && <mesh key={body.id} position={[body.x, Math.max(slopeYAt(body.z, tilt), standingTop(body, world)) + 0.02, body.z]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.26, 20]} /><meshBasicMaterial color="#000000" transparent opacity={0.4} depthWrite={false} /></mesh>)}
   </>
 }
 
 // 真下にある足場の上面（なければ -∞）。
-function standingTop(sim: Sim) {
+function standingTop(body: Body, world: World) {
   let best = -Infinity
   LEDGES.forEach((_, index) => {
-    if (sim.reveal[index] < 0.99 || sim.retract > 0) return
-    const box = ledgeBox(index, sim.tilt)
-    if (Math.abs(sim.x - box.x) <= box.w / 2 && sim.z >= box.back - 0.05 && sim.z <= box.front + 0.05 && box.top <= sim.y + 0.05) best = Math.max(best, box.top)
+    if (world.reveal[index] < 0.99 || world.retract > 0) return
+    const box = ledgeBox(index, world.tilt)
+    if (Math.abs(body.x - box.x) <= box.w / 2 && body.z >= box.back - 0.05 && body.z <= box.front + 0.05 && box.top <= body.y + 0.05) best = Math.max(best, box.top)
   })
   return best
 }
 
 export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => void; onExit: () => void }) {
   const keys = useKeys()
-  const sim = useRef<Sim>(freshSim())
+  const world = useRef<World>(freshWorld())
+  const bodies = useRef<Body[]>(freshBodies())
+  // いま操作している挑戦者の番号。落ちたら残った仲間に移る。
+  const ctrlRef = useRef(0)
+  const [ctrl, setCtrl] = useState(0)
   const [, setFrame] = useState(0)
   const [phase, setPhase] = useState<Phase>('rise')
   const phaseRef = useRef<Phase>('rise')
@@ -223,17 +264,17 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
   const revealingRef = useRef(false)
   const answerInput = useRef<HTMLInputElement>(null)
   const [quizOpen, setQuizOpen] = useState(false)
-  const [lives, setLives] = useState(3)
+  const [, setLives] = useState(CREW)
   const [misses, setMisses] = useState(0)
   const [correct, setCorrect] = useState(0)
   const [ball, setBall] = useState<number | null>(null)
   // 坂落ちの試練で外れた玉。次の挑戦者はもう選べない。
   const [outBalls, setOutBalls] = useState<number[]>([])
   const outBallsRef = useRef<number[]>([])
-  // いま立っているゾーンの番号（0 はスタート台、1〜3 がクイズの足場）。
+  // いま挑んでいるゾーンの番号（0 はスタート台、1〜3 がクイズの足場）。
   const zone = useRef(0)
   const quizOpenRef = useRef(false)
-  const livesRef = useRef(3)
+  const livesRef = useRef(CREW)
   const missesRef = useRef(0)
   const correctRef = useRef(0)
   const askedRef = useRef(0)
@@ -249,6 +290,7 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
   const warned = useRef(false)
   const feedbackReason = useRef('時間切れで足場が引っ込み、奈落へ落ちた')
 
+  const hero = () => bodies.current[ctrlRef.current]
   const goPhase = (next: Phase) => { phaseRef.current = next; phaseClock.current = 0; setPhase(next) }
   const end = (ending: 'clear' | 'gameover', reason: string) => {
     if (finished.current) return
@@ -257,6 +299,8 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
   }
   const endRef = useRef(end)
   endRef.current = end
+  // クイズ中は答えの欄に出るので、仲間の様子の知らせはクイズの外でだけ出す。
+  const notice = (text: string) => { if (!quizOpenRef.current) setFeedback(text) }
 
   const openQuiz = (on: boolean) => { quizOpenRef.current = on; setQuizOpen(on) }
 
@@ -309,11 +353,11 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
 
   const chooseBall = (index: number) => {
     if (phaseRef.current !== 'choose' && phaseRef.current !== 'final') return
-    if (!atBalls(sim.current) || outBallsRef.current.includes(index)) return
+    if (!atBalls(hero()) || outBallsRef.current.includes(index)) return
     ballRef.current = index
     setBall(index)
     soundManager.play('select')
-    setFeedback(`${BALLS[index].name}の玉をポシェットへ。左下の金色の足場へ`)
+    setFeedback(`${BALLS[index].name}の玉をポシェットへ。右下の金色の足場へ`)
     if (phaseRef.current === 'choose') goPhase('final')
   }
 
@@ -323,8 +367,9 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
       if (event.target instanceof HTMLInputElement || event.repeat || (phaseRef.current === 'climb' && quizOpenRef.current)) return
       if (MOVE_KEYS.includes(event.code)) {
         const now = performance.now()
-        if (lastTap.current.code === event.code && now - lastTap.current.time < 300 && sim.current.mode === 'stand' && !sim.current.dash) {
-          sim.current.dash = true
+        const h = hero()
+        if (lastTap.current.code === event.code && now - lastTap.current.time < 300 && h.mode === 'stand' && !h.dash) {
+          h.dash = true
           soundManager.play('dash')
         }
         lastTap.current = { code: event.code, time: now }
@@ -337,26 +382,95 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
   })
 
   const answerRelief = () => {
-    const s = sim.current
-    if (phaseRef.current !== 'final' || s.mode !== 'landing' || ballRef.current === null) return
-    if (Math.abs(s.x - RELIEF.x) > 0.8 || s.ropeS > RELIEF.s + 1.1) return
+    const h = hero()
+    if (phaseRef.current !== 'final' || h.mode !== 'landing' || ballRef.current === null) return
+    if (Math.abs(h.x - RELIEF.x) > 0.8 || h.ropeS > RELIEF.s + 1.1) return
     soundManager.play('key')
     setFeedback(`${BALLS[ballRef.current].name}の玉を口にはめ、ボタンを押した…`)
     goPhase('judge')
   }
 
-  // 奈落に落ちたら次の挑戦者（残り人数）が、最後に立っていた足場から続ける。
-  const loseLife = () => {
+  // 奈落の底まで落ちた人が脱落する。操作していた人なら、残った仲間のうち一番上にいる人に操作が移る。
+  const loseMember = (b: Body) => {
+    b.mode = 'gone'
+    b.leap = null
     soundManager.play('miss')
     livesRef.current -= 1
     setLives(livesRef.current)
     missesRef.current += 1
     setMisses(missesRef.current)
     if (livesRef.current <= 0) { endRef.current('gameover', '挑戦者が全員、奈落の底へ落ちた'); return }
-    const s = sim.current
-    const box = ledgeBox(s.lastLedge, s.tilt)
-    Object.assign(s, { mode: 'stand', ledge: s.lastLedge, x: LEDGES[s.lastLedge].x, y: box.top, z: box.back + LEDGE_DEPTH * 0.5, vx: 0, vy: 0, vz: 0, dash: false, facing: Math.PI })
-    setFeedback(`奈落に落ちた！ 次の挑戦者が${s.lastLedge === 0 ? 'スタート台' : `第${s.lastLedge}ゾーン`}から続ける（残り ${livesRef.current} 人）`)
+    if (b.id !== ctrlRef.current) {
+      notice(`${crewNames[b.id]}が奈落へ落ちた…（残り ${livesRef.current} 人）`)
+      return
+    }
+    const next = bodies.current.filter(active).sort((a, c) => c.ledge - a.ledge)[0]
+      ?? bodies.current.find((other) => other.mode !== 'gone')
+    if (!next) { endRef.current('gameover', '挑戦者が全員、奈落の底へ落ちた'); return }
+    ctrlRef.current = next.id
+    setCtrl(next.id)
+    next.dash = false
+    const where = next.ledge === 0 ? 'スタート台' : `第${next.ledge}ゾーン`
+    if (phaseRef.current === 'drop') {
+      // 次の挑戦者が上の足場から、残り時間で坂落ちの試練に挑み直す。
+      ballRef.current = null
+      setBall(null)
+      goPhase('choose')
+      setFeedback(`${crewNames[next.id]}が挑む（残り ${livesRef.current} 人）。外れた色の玉はもうない。${next.ledge === TOP ? 'Space でロープをつかめ' : '第３ゾーンまで登れ'}`)
+    } else {
+      setFeedback(`奈落に落ちた！ ${where}にいる${crewNames[next.id]}が続ける（残り ${livesRef.current} 人）`)
+    }
+  }
+
+  // COM の仲間：操作している人のいる足場（坂落ちの試練では第３ゾーン）まで、一段ずつ跳び移って付いてくる。
+  const comThink = (b: Body, dt: number, ph: Phase) => {
+    const w = world.current
+    const h = hero()
+    const goal = ph === 'climb' ? Math.max(b.ledge, h.mode === 'stand' ? h.ledge : h.lastLedge)
+      : ph === 'choose' || ph === 'final' || ph === 'judge' || ph === 'drop' ? TOP : b.ledge
+    const cur = LEDGES[b.ledge]
+    if (b.ledge >= goal || w.reveal[b.ledge + 1] < 0.99 || w.retract > 0) {
+      // 待っている間は、足場の上で仲間と重ならない位置へ寄る。
+      const spot = b.ledge === 0 ? START_X[b.id] : cur.x + (b.id - 1) * 0.42
+      const dx = spot - b.x
+      b.vx = Math.abs(dx) > 0.05 ? Math.sign(dx) * WALK * 0.6 : 0
+      b.x += b.vx * dt
+      b.speed = Math.abs(b.vx)
+      b.facing = Math.abs(b.vx) > 0.1 ? (b.vx > 0 ? Math.PI / 2 : -Math.PI / 2) : Math.PI
+      return
+    }
+    b.wait -= dt
+    if (b.wait > 0) { b.speed = 0; b.facing = Math.PI; return }
+    const next = b.ledge + 1
+    const target = LEDGES[next]
+    // 対岸に近い側の端まで助走してから跳ぶ。
+    const edge = clamp(target.x, cur.x - cur.w / 2 + 0.2, cur.x + cur.w / 2 - 0.2)
+    if (Math.abs(b.x - edge) > 0.06) {
+      const dir = Math.sign(edge - b.x)
+      b.vx = dir * DASH * 0.85
+      b.x = dir > 0 ? Math.min(edge, b.x + b.vx * dt) : Math.max(edge, b.x + b.vx * dt)
+      b.speed = Math.abs(b.vx)
+      b.facing = dir > 0 ? Math.PI / 2 : -Math.PI / 2
+      return
+    }
+    const dir = Math.sign(target.x - cur.x) || 1
+    const fail = Math.random() < COM_FAIL
+    const box = ledgeBox(next, w.tilt)
+    let to: Vec3
+    let slideS = 0
+    if (fail) {
+      // 跳び移りに失敗：足場の手前の斜面に落ちて滑る。
+      slideS = target.s - 0.25
+      const p = slopePoint(slideS, w.tilt)
+      to = [target.x - dir * (target.w / 2 + 0.15 + Math.random() * 0.45), p.y, p.z]
+    } else {
+      to = [target.x - dir * 0.15 + (b.id - 1) * 0.2, box.top, box.back + LEDGE_DEPTH * 0.5]
+    }
+    b.mode = 'leap'
+    b.leap = { from: [b.x, b.y, b.z], to, t: 0, target: next, fail, slideS }
+    b.facing = dir > 0 ? Math.PI / 2 : -Math.PI / 2
+    b.speed = 0
+    soundManager.play('jump')
   }
 
   useEffect(() => {
@@ -367,7 +481,7 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
       const rawDt = Math.max(0, (now - previous) / 1000)
       const dt = Math.min(rawDt, 0.05)
       previous = now
-      const s = sim.current
+      const w = world.current
       const ph = phaseRef.current
       elapsed.current += rawDt
       phaseClock.current += rawDt
@@ -375,8 +489,8 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
       // ── 残り時間 ──
       if (ph === 'rise') {
         // 平らな床が 30° まで傾く。そこから 10 分の計測が始まる。
-        s.tilt = Math.min(START_TILT, s.tilt + dt * RISE_RATE)
-        if (s.tilt >= START_TILT) {
+        w.tilt = Math.min(START_TILT, w.tilt + dt * RISE_RATE)
+        if (w.tilt >= START_TILT) {
           soundManager.play('go')
           setFeedback('床が 30° に。10 分以内に第１ゾーンの足場へ登れ')
           goPhase('climb')
@@ -396,153 +510,200 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
 
       // ── 床の傾き ──
       if ((ph === 'climb' && quizOpenRef.current && !revealingRef.current) || ph === 'choose' || ph === 'final' || ph === 'drop') {
-        s.tilt = Math.min(MAX_TILT, s.tilt + dt * (ph === 'climb' ? TILT_RATE : FINAL_TILT_RATE))
+        w.tilt = Math.min(MAX_TILT, w.tilt + dt * (ph === 'climb' ? TILT_RATE : FINAL_TILT_RATE))
       } else if (ph === 'level') {
         // 正解：床が水平に戻る。
-        s.tilt = Math.max(0, s.tilt - dt * 18)
-        if (s.tilt <= 0 && phaseClock.current > 3) { endRef.current('clear', '正しい玉を捧げ、床が水平に戻った'); return }
+        w.tilt = Math.max(0, w.tilt - dt * 18)
+        if (w.tilt <= 0 && phaseClock.current > 3) { endRef.current('clear', '正しい玉を捧げ、床が水平に戻った'); return }
       }
       // 次の足場がせり出す。
-      s.reveal = s.reveal.map((value, index) => index <= zone.current + (quizOpenRef.current || ph !== 'climb' ? 0 : 1) ? Math.min(1, value + dt * 1.2) : value)
-      if (ph === 'collapse') s.retract = Math.min(1, s.retract + dt * 3)
+      w.reveal = w.reveal.map((value, index) => index <= zone.current + (quizOpenRef.current || ph !== 'climb' ? 0 : 1) ? Math.min(1, value + dt * 1.2) : value)
+      if (ph === 'collapse') w.retract = Math.min(1, w.retract + dt * 3)
       // 最後の足場は第３ゾーンのノルマ達成後にせり出し、不正解では引っ込む。
-      if (ph === 'drop') s.landing = Math.max(0, s.landing - dt * 3)
-      else if (ph !== 'rise' && ph !== 'climb') s.landing = Math.min(1, s.landing + dt * 0.8)
+      if (ph === 'drop') w.landing = Math.max(0, w.landing - dt * 3)
+      else if (ph === 'choose' || ph === 'final' || ph === 'judge' || ph === 'level') w.landing = Math.min(1, w.landing + dt * 0.8)
 
       // ── 体の動き ──
       const lateral = Number(pressed(keys.current, 'KeyD', 'ArrowRight')) - Number(pressed(keys.current, 'KeyA', 'ArrowLeft'))
       const forward = Number(pressed(keys.current, 'KeyW', 'ArrowUp')) - Number(pressed(keys.current, 'KeyS', 'ArrowDown'))
       const jumpKey = pressed(keys.current, 'Space')
-      const tiltRad = rad(s.tilt)
+      const tiltRad = rad(w.tilt)
 
-      if (s.mode === 'stand') {
-        const box = ledgeBox(s.ledge, s.tilt)
-        const canMove = ph === 'climb' && !quizOpenRef.current
-        if (s.retract > 0.3) {
-          s.mode = 'abyss'; s.vx = 0; s.vy = 0; s.vz = 0.6
-        } else if (ph === 'choose' && jumpKey && !jumpLatch.current) {
-          s.mode = 'rope'; s.ropeS = LEDGES[TOP].s + 0.2; s.vx = 0; s.dash = false
-          soundManager.play('select')
-        } else if (canMove) {
-          if (lateral === 0 && forward === 0) s.dash = false
-          const target = lateral * (s.dash ? DASH : WALK)
-          s.vx += (target - s.vx) * Math.min(1, dt * 9)
-          s.x = Math.max(-SLOPE_WIDTH / 2 + 0.25, Math.min(SLOPE_WIDTH / 2 - 0.25, s.x + s.vx * dt))
-          s.speed = Math.abs(s.vx)
-          if (Math.abs(s.vx) > 0.3) s.facing = s.vx > 0 ? Math.PI / 2 : -Math.PI / 2
-          else s.facing = Math.PI
-          if (jumpKey && !jumpLatch.current) {
-            // 踏み切り：上へ、W なら斜め上の斜面方向へも。
-            s.mode = 'air'
-            s.vy = JUMP_UP
-            s.vz = forward > 0 ? -JUMP_FORWARD : forward < 0 ? 1 : 0
-            s.dash = false
-            soundManager.play('jump')
-          } else if (Math.abs(s.x - box.x) > box.w / 2 + 0.08) {
-            // 足場の端から踏み外した：斜面に落ちて滑る。
-            s.mode = 'slide'; s.s = LEDGES[s.ledge].s - 0.15; s.vs = 0; s.dash = false
+      for (const s of bodies.current) {
+        if (finished.current) return
+        const mine = s.id === ctrlRef.current
+        if (s.mode === 'stand') {
+          const box = ledgeBox(s.ledge, w.tilt)
+          // 坂落ちの試練でも、第３ゾーンより下にいれば登って追いつける。
+          const canMove = (ph === 'climb' && !quizOpenRef.current) || (ph === 'choose' && s.ledge !== TOP)
+          if (w.retract > 0.3) {
+            s.mode = 'abyss'; s.vx = 0; s.vy = 0; s.vz = 0.6
+          } else if (!mine) {
+            if (ph !== 'rise' && ph !== 'collapse' && ph !== 'level') comThink(s, dt, ph)
+            else { s.speed = 0; s.facing = Math.PI }
+          } else if (ph === 'choose' && s.ledge === TOP && jumpKey && !jumpLatch.current) {
+            s.mode = 'rope'; s.ropeS = LEDGES[TOP].s + 0.2; s.vx = 0; s.dash = false
+            soundManager.play('select')
+          } else if (canMove) {
+            if (lateral === 0 && forward === 0) s.dash = false
+            const target = lateral * (s.dash ? DASH : WALK)
+            s.vx += (target - s.vx) * Math.min(1, dt * 9)
+            s.x = clamp(s.x + s.vx * dt, -SLOPE_WIDTH / 2 + 0.25, SLOPE_WIDTH / 2 - 0.25)
+            s.speed = Math.abs(s.vx)
+            if (Math.abs(s.vx) > 0.3) s.facing = s.vx > 0 ? Math.PI / 2 : -Math.PI / 2
+            else s.facing = Math.PI
+            if (jumpKey && !jumpLatch.current) {
+              // 踏み切り：上へ、W なら斜め上の斜面方向へも。
+              s.mode = 'air'
+              s.vy = JUMP_UP
+              s.vz = forward > 0 ? -JUMP_FORWARD : forward < 0 ? 1 : 0
+              s.dash = false
+              soundManager.play('jump')
+            } else if (Math.abs(s.x - box.x) > box.w / 2 + 0.08) {
+              // 足場の端から踏み外した：斜面に落ちて滑る。
+              s.mode = 'slide'; s.s = LEDGES[s.ledge].s - 0.15; s.vs = 0; s.dash = false
+            }
+          } else {
+            s.speed = 0
+            s.vx = 0
+            s.facing = Math.PI
           }
-        } else {
-          s.speed = 0
-          s.vx = 0
-          s.facing = Math.PI
-        }
-        if (s.mode === 'stand') { s.y = box.top; s.z = box.back + LEDGE_DEPTH * 0.5 }
-      } else if (s.mode === 'air') {
-        const prevY = s.y
-        s.y += (s.vy - G * dt / 2) * dt
-        s.vy -= G * dt
-        s.vx += lateral * 1.6 * dt
-        s.x = Math.max(-SLOPE_WIDTH / 2 + 0.25, Math.min(SLOPE_WIDTH / 2 - 0.25, s.x + s.vx * dt))
-        s.z += s.vz * dt
-        // 足場に着地。
-        let landed = -1
-        LEDGES.forEach((_, index) => {
-          if (landed >= 0 || s.reveal[index] < 0.95 || s.retract > 0) return
-          const box = ledgeBox(index, s.tilt)
-          if (s.vy < 0 && prevY >= box.top - 0.02 && s.y <= box.top && Math.abs(s.x - box.x) <= box.w / 2 + 0.05 && s.z >= box.back - 0.25 && s.z <= box.front + 0.1) landed = index
-        })
-        if (landed >= 0) {
-          s.mode = 'stand'; s.ledge = landed; s.lastLedge = landed; s.vx *= 0.3; s.vz = 0; s.vy = 0
-          soundManager.play('land')
-          if (ph === 'climb' && landed === zone.current + 1 && !quizOpenRef.current) {
-            zone.current = landed
-            openQuiz(true)
-            setFeedback(`第${landed}ゾーン到達！ ノルマ ${NORMA[landed - 1]} 問。床がまた傾きだす`)
+          if (s.mode === 'stand') { s.y = box.top; s.z = box.back + LEDGE_DEPTH * 0.5 }
+        } else if (s.mode === 'leap' && s.leap) {
+          // COM の跳び移り：放物線を描いて対岸の足場へ。失敗なら手前の斜面へ落ちる。
+          const leap = s.leap
+          leap.t = Math.min(1, leap.t + dt / COM_LEAP_TIME)
+          const u = leap.t
+          const [x0, y0, z0] = leap.from
+          const [x1, y1, z1] = leap.to
+          s.x = x0 + (x1 - x0) * u
+          s.z = z0 + (z1 - z0) * u
+          s.y = y0 + (y1 - y0) * u + 4 * 1.05 * u * (1 - u)
+          if (w.retract > 0.3) { s.leap = null; s.mode = 'abyss'; s.vy = 0; s.vz = 0.3 }
+          else if (u >= 1) {
+            s.leap = null
+            soundManager.play('land')
+            if (leap.fail) {
+              s.mode = 'slide'; s.s = leap.slideS; s.vs = -0.8; s.vx = 0
+              notice(`${crewNames[s.id]}が跳び移りに失敗！ 斜面を滑り落ちる`)
+            } else {
+              s.mode = 'stand'; s.ledge = leap.target; s.lastLedge = leap.target; s.vx = 0
+              s.wait = 0.9 + Math.random() * 1.6
+            }
           }
-        } else if (s.z <= HINGE.z && s.y <= slopeYAt(s.z, s.tilt)) {
-          // 斜面に触れた：ここからは滑り落ちる。斜面に沿った速さだけが残る。
-          s.mode = 'slide'
-          s.s = (HINGE.z - s.z) / Math.cos(tiltRad)
-          s.vs = s.vy * Math.sin(tiltRad) - s.vz * Math.cos(tiltRad)
-          s.vx *= 0.5
-          soundManager.play('land')
-        } else if (s.y < HINGE.y - 3) {
-          s.mode = 'abyss'
-        }
-      } else if (s.mode === 'slide') {
-        const prevS = s.s
-        s.vs -= G * (Math.sin(tiltRad) - SLIDE_FRICTION * Math.cos(tiltRad)) * dt
-        s.s += s.vs * dt
-        s.vx *= Math.exp(-dt * 2)
-        s.x = Math.max(-SLOPE_WIDTH / 2 + 0.25, Math.min(SLOPE_WIDTH / 2 - 0.25, s.x + s.vx * dt))
-        // 下の足場に引っかかる。
-        let caught = -1
-        LEDGES.forEach((ledge, index) => {
-          if (caught >= 0 || s.reveal[index] < 0.95 || s.retract > 0) return
-          if (s.vs < 0 && prevS >= ledge.s && s.s < ledge.s && Math.abs(s.x - ledge.x) <= ledge.w / 2) caught = index
-        })
-        if (caught >= 0) {
-          s.mode = 'stand'; s.ledge = caught; s.lastLedge = caught; s.vx = 0; s.vs = 0
-          soundManager.play('land')
-          setFeedback(caught === 0 ? 'スタート台まで滑り落ちた！' : `第${caught}ゾーンの足場に引っかかった！`)
-        } else if (s.s <= 0) {
-          // 斜面の下端から奈落へ。
-          s.mode = 'abyss'
-          s.vy = s.vs * Math.sin(tiltRad); s.vz = -s.vs * Math.cos(tiltRad)
-        } else {
-          const p = slopePoint(s.s, s.tilt)
-          s.y = p.y; s.z = p.z
-        }
-      } else if (s.mode === 'abyss') {
-        s.vy -= G * dt
-        s.y += s.vy * dt
-        s.z += s.vz * dt
-        s.abyssTime += dt
-        if (s.abyssTime > 1.4) {
-          s.abyssTime = 0
-          if (ph === 'collapse') { endRef.current('gameover', feedbackReason.current); return }
-          loseLife()
-          if (ph === 'drop' && !finished.current) {
-            // 次の挑戦者が上の足場から、残り時間で坂落ちの試練に挑み直す。
-            ballRef.current = null
-            setBall(null)
-            goPhase('choose')
-            setFeedback(`次の挑戦者が挑む（残り ${livesRef.current} 人）。外れた色の玉はもうない。Space でロープをつかめ`)
+        } else if (s.mode === 'air') {
+          const prevY = s.y
+          s.y += (s.vy - G * dt / 2) * dt
+          s.vy -= G * dt
+          s.vx += (mine ? lateral : 0) * 1.6 * dt
+          s.x = clamp(s.x + s.vx * dt, -SLOPE_WIDTH / 2 + 0.25, SLOPE_WIDTH / 2 - 0.25)
+          s.z += s.vz * dt
+          // 足場の真下から跳び上がったら、頭がぶつかって止まる（すり抜けない）。
+          LEDGES.forEach((_, index) => {
+            if (s.vy <= 0 || w.reveal[index] < 0.95 || w.retract > 0) return
+            const box = ledgeBox(index, w.tilt)
+            const under = box.top - 0.18
+            if (prevY + BODY_HEIGHT <= under && s.y + BODY_HEIGHT > under && Math.abs(s.x - box.x) <= box.w / 2 && s.z >= box.back - 0.1 && s.z <= box.front) {
+              s.y = under - BODY_HEIGHT; s.vy = 0
+            }
+          })
+          // 足場に着地。
+          let landed = -1
+          LEDGES.forEach((_, index) => {
+            if (landed >= 0 || w.reveal[index] < 0.95 || w.retract > 0) return
+            const box = ledgeBox(index, w.tilt)
+            if (s.vy < 0 && prevY >= box.top - 0.02 && s.y <= box.top && Math.abs(s.x - box.x) <= box.w / 2 + 0.05 && s.z >= box.back - 0.25 && s.z <= box.front + 0.1) landed = index
+          })
+          if (landed >= 0) {
+            s.mode = 'stand'; s.ledge = landed; s.lastLedge = landed; s.vx *= 0.3; s.vz = 0; s.vy = 0
+            soundManager.play('land')
+            if (mine && ph === 'climb' && landed === zone.current + 1 && !quizOpenRef.current) {
+              zone.current = landed
+              openQuiz(true)
+              setFeedback(`第${landed}ゾーン到達！ ノルマ ${NORMA[landed - 1]} 問。床がまた傾きだす`)
+            }
+          } else if (s.z <= HINGE.z && s.y <= slopeYAt(s.z, w.tilt)) {
+            // 斜面に触れた：ここからは滑り落ちる。斜面に沿った速さだけが残る。
+            s.mode = 'slide'
+            s.s = (HINGE.z - s.z) / Math.cos(tiltRad)
+            s.vs = s.vy * Math.sin(tiltRad) - s.vz * Math.cos(tiltRad)
+            s.vx *= 0.5
+            soundManager.play('land')
+          } else if (s.y < HINGE.y - 3) {
+            s.mode = 'abyss'
           }
+        } else if (s.mode === 'slide') {
+          const prevS = s.s
+          s.vs -= G * (Math.sin(tiltRad) - SLIDE_FRICTION * Math.cos(tiltRad)) * dt
+          s.s += s.vs * dt
+          s.vx *= Math.exp(-dt * 2)
+          s.x = clamp(s.x + s.vx * dt, -SLOPE_WIDTH / 2 + 0.25, SLOPE_WIDTH / 2 - 0.25)
+          // 下の足場に引っかかる（足場が引っ込んで落ちた人は、もう引っかからない）。
+          let caught = -1
+          if (!s.doomed) LEDGES.forEach((ledge, index) => {
+            if (caught >= 0 || w.reveal[index] < 0.95 || w.retract > 0) return
+            if (s.vs < 0 && prevS >= ledge.s && s.s < ledge.s && Math.abs(s.x - ledge.x) <= ledge.w / 2) caught = index
+          })
+          if (caught >= 0) {
+            s.mode = 'stand'; s.ledge = caught; s.lastLedge = caught; s.vx = 0; s.vs = 0
+            s.wait = 1 + Math.random()
+            soundManager.play('land')
+            const where = caught === 0 ? 'スタート台' : `第${caught}ゾーンの足場`
+            if (mine) setFeedback(caught === 0 ? 'スタート台まで滑り落ちた！' : `${where}に引っかかった！`)
+            else notice(`${crewNames[s.id]}は${where}に引っかかった`)
+          } else if (s.s <= 0) {
+            // 斜面の下端から奈落へ。
+            s.mode = 'abyss'
+            s.vy = s.vs * Math.sin(tiltRad); s.vz = -s.vs * Math.cos(tiltRad)
+            s.y = HINGE.y; s.z = HINGE.z + 0.01
+          } else {
+            const p = slopePoint(s.s, w.tilt)
+            s.y = p.y; s.z = p.z
+          }
+        } else if (s.mode === 'abyss') {
+          s.vy -= G * dt
+          s.y += s.vy * dt
+          s.z += s.vz * dt
+          if (s.z < HINGE.z - 0.05 && s.y < slopeYAt(s.z, w.tilt)) {
+            // 斜面の上で足場を失った：斜面を突き抜けず、斜面に落ちてから下端まで滑り落ちる。
+            s.mode = 'slide'
+            s.doomed = true
+            s.s = (HINGE.z - s.z) / Math.cos(tiltRad)
+            s.vs = Math.min(-0.5, s.vy * Math.sin(tiltRad) - s.vz * Math.cos(tiltRad))
+            const p = slopePoint(s.s, w.tilt)
+            s.y = p.y; s.z = p.z
+          } else {
+            s.abyssTime += dt
+            if (s.abyssTime > 1.4) {
+              s.abyssTime = 0
+              if (ph === 'collapse' && mine) { endRef.current('gameover', feedbackReason.current); return }
+              loseMember(s)
+            }
+          }
+        } else if (s.mode === 'landing') {
+          const p = slopePoint(LANDING.s, w.tilt)
+          s.y = p.y; s.z = p.z + 0.6
+          if (ph === 'collapse') { s.mode = 'abyss'; s.vy = 0; s.vz = 0.5 }
+        } else if (s.mode === 'rope') {
+          // ロープで斜面を下る。S で下り、W でゆっくり登り、A / D で横へ振る。
+          const descend = Number(pressed(keys.current, 'KeyS', 'ArrowDown')) * 2.4 - Number(pressed(keys.current, 'KeyW', 'ArrowUp')) * 0.9
+          s.ropeS = ph === 'choose' ? LEDGES[TOP].s : clamp(s.ropeS - descend * dt, LANDING.s, LEDGES[TOP].s)
+          s.vx += (lateral * 2.2 - s.vx) * Math.min(1, dt * 4)
+          s.x = clamp(s.x + s.vx * dt, -LEDGE_X, LEDGE_X)
+          if (ph === 'final' && s.ropeS <= LANDING.s && Math.abs(s.x - LANDING.x) <= LEDGE_W / 2) {
+            s.mode = 'landing'; s.vx = 0; s.x = LANDING.x + 0.2
+            soundManager.play('land')
+          }
+          const p = slopePoint(s.ropeS, w.tilt)
+          s.y = p.y + 0.05; s.z = p.z + 0.25
+          if (ph === 'collapse') { s.mode = 'abyss'; s.vy = 0; s.vz = 0.5 }
         }
-      } else if (s.mode === 'landing') {
-        const p = slopePoint(LANDING.s, s.tilt)
-        s.y = p.y; s.z = p.z + 0.6
-        if (ph === 'collapse') { s.mode = 'abyss'; s.vy = 0; s.vz = 0.5 }
-      } else if (s.mode === 'rope') {
-        // ロープで斜面を下る。S で下り、W でゆっくり登り、A / D で横へ振る。
-        const descend = Number(pressed(keys.current, 'KeyS', 'ArrowDown')) * 2.4 - Number(pressed(keys.current, 'KeyW', 'ArrowUp')) * 0.9
-        s.ropeS = ph === 'choose' ? LEDGES[TOP].s : Math.max(LANDING.s, Math.min(LEDGES[TOP].s, s.ropeS - descend * dt))
-        s.vx += (lateral * 2.2 - s.vx) * Math.min(1, dt * 4)
-        s.x = Math.max(-LEDGE_X, Math.min(LEDGE_X, s.x + s.vx * dt))
-        if (ph === 'final' && s.ropeS <= LANDING.s && Math.abs(s.x - LANDING.x) <= LEDGE_W / 2) {
-          s.mode = 'landing'; s.vx = 0; s.x = LANDING.x - 0.2
-          soundManager.play('land')
-        }
-        const p = slopePoint(s.ropeS, s.tilt)
-        s.y = p.y + 0.05; s.z = p.z + 0.25
-        if (ph === 'collapse') { s.mode = 'abyss'; s.vy = 0; s.vz = 0.5 }
       }
       jumpLatch.current = jumpKey
 
       // ── 判定の演出 ──
       if (ph === 'judge' && phaseClock.current > 1.6) {
+        const s = hero()
         if (ballRef.current === finalQuestion.answer) {
           soundManager.play('correct')
           setFeedback(`正解！ ${finalQuestion.explanation} 床が水平に戻っていく`)
@@ -573,26 +734,31 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const s = sim.current
-  // 番組の引きの画：斜面を手前斜め上から見下ろし、人物を追う。
+  const w = world.current
+  const s = bodies.current[ctrl]
+  // 番組の引きの画：斜面を手前斜め上から見下ろし、操作している人を追う。
   const low = s.mode === 'landing' || s.mode === 'rope' || phase === 'judge' || phase === 'level'
   const camera: Vec3 = low ? [s.x * 0.2 + 0.5, s.y + 5.5, s.z + 9.5] : s.mode === 'abyss' ? [s.x * 0.2 + 0.5, s.y + 7, s.z + 10] : [s.x * 0.2 + 0.6, s.y + 3.8, s.z + 10.5]
   const target: Vec3 = low ? [s.x * 0.5, s.y + 0.6, s.z - 2.5] : s.mode === 'abyss' ? [s.x, s.y, s.z] : [s.x * 0.4, s.y - 0.9, s.z - 2]
   const question = questions[asked]
-  const phaseLabel = phase === 'rise' ? '床が傾いていく' : phase === 'climb' ? (quizOpen ? `第${zone.current}ゾーン · ノルマ ${zoneCorrect} / ${NORMA[zone.current - 1]}` : `第${zone.current + 1}ゾーンへ移動`) : phase === 'level' ? '床が水平に' : '坂落ちの試練'
+  const number = zone.current > 0 ? asked - ZONE_FIRST[zone.current - 1] + 1 : 1
+  const phaseLabel = phase === 'rise' ? '床が傾いていく' : phase === 'climb' ? (quizOpen ? `第${zone.current}ゾーン · ノルマ ${zoneCorrect} / ${NORMA[zone.current - 1]}` : `第${zone.current + 1}ゾーンへ移動`) : phase === 'level' ? '床が水平に' : phase === 'collapse' ? '足場が引っ込んだ' : '坂落ちの試練'
+  const nextLedge = LEDGES[Math.min(TOP, s.ledge + 1)]
+  const nextSide = nextLedge.x > s.x ? '右' : '左'
 
   return <div className="play-screen">
     <div className="game-viewport"><GameCanvas camera={camera} target={target} follow={3.5} shake={phase === 'collapse' ? 0.5 : s.mode === 'slide' ? 0.25 : 0}>
-      <FloorScene sim={s} phase={phase} ball={ball} out={outBalls} turn={3 - lives} />
+      <FloorScene world={w} bodies={bodies.current} ctrl={ctrl} phase={phase} ball={ball} out={outBalls} />
     </GameCanvas></div>
     <Hud label="傾く床の間" time={time} correct={correct} misses={misses} warningAt={phase === 'climb' ? 60 : 20} phase={phaseLabel}>
-      <CrewPill used={3 - lives} />
+      <CrewPill out={bodies.current.map((b) => b.mode === 'gone')} />
+      <span className="key-pill">操作 <span style={{ color: crewShirt(ctrl) }}>●</span> {crewNames[ctrl]}</span>
     </Hud>
-    <div className="tilt-gauge" aria-label={`床の傾き ${s.tilt.toFixed(1)} 度`}><small>TILT</small><strong>{s.tilt.toFixed(1)}°</strong><i style={{ transform: `rotate(${-s.tilt}deg)` }} /></div>
+    <div className="tilt-gauge" aria-label={`床の傾き ${w.tilt.toFixed(1)} 度`}><small>TILT</small><strong>{w.tilt.toFixed(1)}°</strong><i style={{ transform: `rotate(${-w.tilt}deg)` }} /></div>
     <button className="exit-button" onClick={onExit}>ステージ選択へ</button>
 
     {phase === 'climb' && quizOpen && question && <div className="challenge-panel floor-panel floor-quiz">
-      <div className="eyebrow">共通ワードクイズ　／　第{zone.current}ゾーン　{asked + 1}問目</div>
+      <div className="eyebrow">共通ワードクイズ　／　第{zone.current}ゾーン　第{number}問</div>
       <div className="floor-pair">
         {question.descriptions.map((description, i) => {
           const tile = question.pair * 2 + i
@@ -627,30 +793,30 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
       <div className="feedback" role="status">{feedback}</div>
     </div>}
     {phase === 'rise' && <div className="floor-hint">
-      <strong>床が傾いていく… {s.tilt.toFixed(1)}°</strong>
-      <span>30° になったら 10 分の計測が始まる。まずは第１ゾーンの足場まで登れ</span>
+      <strong>床が傾いていく… {w.tilt.toFixed(1)}°</strong>
+      <span>30° になったら 10 分の計測が始まる。まずは右の第１ゾーンの足場まで登れ</span>
     </div>}
     {phase === 'climb' && !quizOpen && <div className="floor-hint">
-      <strong>{s.dash ? '助走中！ W ＋ Space で斜め上へ跳べ' : s.mode === 'slide' ? '滑り落ちている！' : zone.current === 0 ? '左の第１ゾーンの足場へ跳び移れ' : `対岸の第${zone.current + 1}ゾーンへ跳び移れ`}</strong>
+      <strong>{s.dash ? '助走中！ W ＋ Space で斜め上へ跳べ' : s.mode === 'slide' ? '滑り落ちている！' : s.ledge < zone.current ? `${nextSide}の第${s.ledge + 1}ゾーンへ登り直せ` : zone.current === 0 ? '右の第１ゾーンの足場へ跳び移れ' : `対岸（${nextSide}）の第${zone.current + 1}ゾーンへ跳び移れ`}</strong>
       <span>A / D で足場の上を走る · 同じ方向キーを２回で助走 · W を押しながら Space で斜め上へジャンプ</span>
       <small>{feedback}</small>
     </div>}
     {(phase === 'choose' || phase === 'final') && atBalls(s) && <div className="challenge-panel floor-panel">
       <div className="eyebrow">坂落ちの試練 · 言葉の本来の意味</div>
       <h1>{finalQuestion.prompt}</h1>
-      <p>{ball === null ? '1 / 2 / 3 で玉を選べ' : BALLS[ball].name + 'の玉を入手！ A ＋ S で左下の足場へ'}</p>
+      <p>{ball === null ? '1 / 2 / 3 で玉を選べ' : BALLS[ball].name + 'の玉を入手！ D ＋ S で右下の足場へ'}</p>
       <div className="floor-options color-options">{finalQuestion.options.map((option, index) => <button key={option} disabled={outBalls.includes(index)} style={{ '--zone': BALLS[index].color, opacity: outBalls.includes(index) ? 0.35 : undefined } as React.CSSProperties} onClick={() => chooseBall(index)}><small>{index + 1} · {BALLS[index].name}{outBalls.includes(index) ? ' · ✕' : ''}</small>{option}</button>)}</div>
     </div>}
     {phase === 'choose' && !atBalls(s) && <div className="floor-hint">
-      <strong>{s.mode === 'stand' ? 'Space でロープをつかめ' : 'D で右の台座へ移動'}</strong>
+      <strong>{s.mode === 'stand' ? (s.ledge === TOP ? 'Space でロープをつかめ' : `${nextSide}の第${s.ledge + 1}ゾーンへ登れ`) : 'A で左の台座へ移動'}</strong>
       <span>{finalQuestion.prompt}</span>
-      <small>対岸で玉を選び、左下の金色の足場へ</small>
+      <small>対岸で玉を選び、右下の金色の足場へ</small>
     </div>}
     {phase === 'final' && ball !== null && !atBalls(s) && <div className="floor-hint">
-      <strong>{s.mode === 'landing' ? 'E で玉をはめて解答！' : '左下の金色の足場へ降りろ'}</strong>
+      <strong>{s.mode === 'landing' ? 'E で玉をはめて解答！' : '右下の金色の足場へ降りろ'}</strong>
       <span>{BALLS[ball].name}の玉　{finalQuestion.options[ball]}</span>
-      {s.mode === 'rope' && <small>A で左へ · S で下へ · 台座に戻ると持ち替え可能</small>}
+      {s.mode === 'rope' && <small>D で右へ · S で下へ · 台座に戻ると持ち替え可能</small>}
     </div>}
-    {(phase === 'judge' || phase === 'level' || phase === 'collapse' || phase === 'drop') && <div className="escape-prompt"><strong style={phase === 'collapse' || phase === 'drop' ? { color: '#ff7a64' } : undefined}>{phase === 'judge' ? '判定…' : phase === 'level' ? '床が水平に戻る' : '足場が引っ込んだ'}</strong><span>{feedback}</span></div>}
+    {(phase === 'judge' || phase === 'level' || phase === 'collapse' || phase === 'drop') && <div className="escape-prompt"><strong style={phase === 'collapse' || phase === 'drop' ? { color: '#ff7a64' } : undefined}>{phase === 'judge' ? '判定…' : phase === 'level' ? '床が水平に' : '足場が引っ込んだ'}</strong><span>{feedback}</span></div>}
   </div>
 }

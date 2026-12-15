@@ -40,7 +40,9 @@ export type ThreeChoiceQuestion = {
   explanation: string
 }
 
-// 横4列。floor-clues.png は5段、floor-pairs.png は4段。左右2枚で1問。□はかな1文字。
+// 横4列。floor-clues.png は5段、floor-pairs.png は4段。左右2枚で1問。
+// 番組と同じく、枠には最後のかな1文字だけを見せる（mask の□はかな1文字）。
+type PictureWordSource = Omit<PictureWordQuestion, 'mask'>
 export type PictureWordQuestion = {
   pair: number
   sheet?: 'pairs'
@@ -52,24 +54,27 @@ export type PictureWordQuestion = {
   descriptions: readonly [string, string]
 }
 
-export const floorQuestions: readonly PictureWordQuestion[] = [
-  { pair: 0, zone: 1, mask: '□みを□る', reading: 'かみをきる', meanings: ['紙を切る', '髪を切る'], descriptions: ['はさみで白い紙を切る男の子', '美容師が髪を切っている'] },
-  { pair: 1, zone: 1, mask: '□なを□□', reading: 'はなをかく', meanings: ['花を描く', '鼻をかく'], descriptions: ['赤い花を描く子', '鼻がかゆい子'] },
-  { pair: 2, zone: 1, mask: '□□が□る', reading: 'あめがふる', meanings: ['雨が降る', '飴が降る'], descriptions: ['傘の上に降る雨粒', '傘の上に降るキャンディー'] },
-  { pair: 3, zone: 1, mask: '□□に□る', reading: 'くもにのる', meanings: ['雲に乗る', '蜘蛛に乗る'], descriptions: ['白い雲にまたがる子', '大きなクモにまたがる子'] },
-  { pair: 4, zone: 2, mask: '□□を□□す', reading: 'はしをわたす', meanings: ['箸を渡す', '橋を渡す'], descriptions: ['食事用の箸を手渡す子', 'クレーンで川に橋を架ける様子'] },
-  { pair: 6, split: [3, 2], zone: 2, mask: 'く□□で□□', reading: 'くるまでまつ', meanings: ['車で待つ', '来るまで待つ'], descriptions: ['自動車の中で時計を見る人', 'バスの到着を待っている人'] },
-  { pair: 7, split: [2, 3], zone: 2, mask: 'ぱ□□く□□', reading: 'ぱんつくった', meanings: ['パン作った', 'パンツ食った'], descriptions: ['焼きたてのパンを見せるパン職人', 'しま模様のパンツを食べるヤギ'] },
-  { pair: 8, split: [4, 3], zone: 3, mask: 'に□□□に□', reading: 'にわにはにわ', meanings: ['庭には二羽', '庭に埴輪'], descriptions: ['庭にいる二羽のニワトリ', '庭に置かれた埴輪'] },
-  { sheet: 'pairs', pair: 0, zone: 1, mask: '□□を□る', reading: 'ふくをきる', meanings: ['服を着る', '服を切る'], descriptions: ['赤いシャツを頭からかぶる子', '赤いシャツにはさみを入れる様子'] },
-  { sheet: 'pairs', pair: 1, zone: 1, mask: '□□が□か□', reading: 'はながたかい', meanings: ['鼻が高い', '花が高い'], descriptions: ['鼻が長く突き出た少女', '花の値札に驚く客'] },
-  { sheet: 'pairs', pair: 2, zone: 2, mask: '□つ□□を□□', reading: 'くつしたをはく', meanings: ['靴下を履く', '靴下を掃く'], descriptions: ['足にしま模様の靴下を通す子', 'ほうきで靴下を集める子'] },
-  { sheet: 'pairs', pair: 3, zone: 2, mask: '□□の□□ゃ', reading: 'しかのいしゃ', meanings: ['鹿の医者', '歯科の医者'], descriptions: ['聴診器を首にかけた鹿', '患者の歯を診る人'] },
-  { sheet: 'pairs', pair: 4, zone: 3, split: [5, 4], mask: 'お□□□じ□□', reading: 'おしょくじけん', meanings: ['お食事券', '汚職事件'], descriptions: ['ナイフとフォークと料理が描かれたチケット', '机の下で現金をこっそり受け取る政治家'] },
-  { sheet: 'pairs', pair: 5, zone: 3, split: [3, 4], mask: 'ここ□□□も□□□ぐ', reading: 'ここではきものをぬぐ', meanings: ['ここで履物を脱ぐ', 'ここでは着物を脱ぐ'], descriptions: ['玄関で靴を脱ぐ少年', '花柄の着物を肩から外す女性'] },
-  { sheet: 'pairs', pair: 6, zone: 3, split: [4, 3], mask: 'き□□□の□□しる', reading: 'きょうふのみそしる', meanings: ['恐怖の味噌汁', '今日、麩の味噌汁'], descriptions: ['お椀から出たお化けに驚く人', 'カレンダーの前で汁の中の麩を食べる人'] },
-  { sheet: 'pairs', pair: 7, zone: 1, mask: '□□を□げ□', reading: 'たこをあげる', meanings: ['凧を揚げる', 'タコを揚げる'], descriptions: ['糸を持ち空を見上げる子', '油の鍋にタコを入れる料理人'] },
+const floorQuestionSource: readonly PictureWordSource[] = [
+  { pair: 0, zone: 1, reading: 'かみをきる', meanings: ['紙を切る', '髪を切る'], descriptions: ['はさみで白い紙を切る男の子', '美容師が髪を切っている'] },
+  { pair: 1, zone: 1, reading: 'はなをかく', meanings: ['花を描く', '鼻をかく'], descriptions: ['赤い花を描く子', '鼻がかゆい子'] },
+  { pair: 2, zone: 1, reading: 'あめがふる', meanings: ['雨が降る', '飴が降る'], descriptions: ['傘の上に降る雨粒', '傘の上に降るキャンディー'] },
+  { pair: 3, zone: 1, reading: 'くもにのる', meanings: ['雲に乗る', '蜘蛛に乗る'], descriptions: ['白い雲にまたがる子', '大きなクモにまたがる子'] },
+  { pair: 4, zone: 2, reading: 'はしをわたす', meanings: ['箸を渡す', '橋を渡す'], descriptions: ['食事用の箸を手渡す子', 'クレーンで川に橋を架ける様子'] },
+  { pair: 6, split: [3, 2], zone: 2, reading: 'くるまでまつ', meanings: ['車で待つ', '来るまで待つ'], descriptions: ['自動車の中で時計を見る人', 'バスの到着を待っている人'] },
+  { pair: 7, split: [2, 3], zone: 2, reading: 'ぱんつくった', meanings: ['パン作った', 'パンツ食った'], descriptions: ['焼きたてのパンを見せるパン職人', 'しま模様のパンツを食べるヤギ'] },
+  { pair: 8, split: [4, 3], zone: 3, reading: 'にわにはにわ', meanings: ['庭には二羽', '庭に埴輪'], descriptions: ['庭にいる二羽のニワトリ', '庭に置かれた埴輪'] },
+  { sheet: 'pairs', pair: 0, zone: 1, reading: 'ふくをきる', meanings: ['服を着る', '服を切る'], descriptions: ['赤いシャツを頭からかぶる子', '赤いシャツにはさみを入れる様子'] },
+  { sheet: 'pairs', pair: 1, zone: 1, reading: 'はながたかい', meanings: ['鼻が高い', '花が高い'], descriptions: ['鼻が長く突き出た少女', '花の値札に驚く客'] },
+  { sheet: 'pairs', pair: 2, zone: 2, reading: 'くつしたをはく', meanings: ['靴下を履く', '靴下を掃く'], descriptions: ['足にしま模様の靴下を通す子', 'ほうきで靴下を集める子'] },
+  { sheet: 'pairs', pair: 3, zone: 2, reading: 'しかのいしゃ', meanings: ['鹿の医者', '歯科の医者'], descriptions: ['聴診器を首にかけた鹿', '患者の歯を診る人'] },
+  { sheet: 'pairs', pair: 4, zone: 3, split: [5, 4], reading: 'おしょくじけん', meanings: ['お食事券', '汚職事件'], descriptions: ['ナイフとフォークと料理が描かれたチケット', '机の下で現金をこっそり受け取る政治家'] },
+  { sheet: 'pairs', pair: 5, zone: 3, split: [3, 4], reading: 'ここではきものをぬぐ', meanings: ['ここで履物を脱ぐ', 'ここでは着物を脱ぐ'], descriptions: ['玄関で靴を脱ぐ少年', '花柄の着物を肩から外す女性'] },
+  { sheet: 'pairs', pair: 6, zone: 3, split: [4, 3], reading: 'きょうふのみそしる', meanings: ['恐怖の味噌汁', '今日、麩の味噌汁'], descriptions: ['お椀から出たお化けに驚く人', 'カレンダーの前で汁の中の麩を食べる人'] },
+  { sheet: 'pairs', pair: 7, zone: 1, reading: 'たこをあげる', meanings: ['凧を揚げる', 'タコを揚げる'], descriptions: ['糸を持ち空を見上げる子', '油の鍋にタコを入れる料理人'] },
 ]
+
+export const floorQuestions: readonly PictureWordQuestion[] = floorQuestionSource.map(q =>
+  ({ ...q, mask: '□'.repeat(q.reading.length - 1) + q.reading.slice(-1) }))
 
 export function floorKana(value: string) {
   return normalizeAnswer(value).replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96))

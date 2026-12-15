@@ -40,12 +40,12 @@ export function WallStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
     `${colors[active]} · ${rail ? '鉄球の試練' : phase === 'closed' ? '脱落' : '安全地帯へ'}`
   return <div className="play-screen wall-game">
     <div className="game-viewport">
-      <GameCanvas camera={inQuiz ? [0, 1.9, 4.7] : rail ? [1.9, 2.3, 0.6] : [0, 2.25, playerZ + 3.5]}
-        target={inQuiz ? [0, 1.34, 0.6] : rail ? [0, 0.85, 0] : [0, 1.1, playerZ - 2]}
+      <GameCanvas camera={inQuiz ? [0, 3.6, 7.4] : rail ? [1.9, 2.3, 0.6] : [0, 2.25, playerZ + 3.5]}
+        target={inQuiz ? [0, 1.3, 0] : rail ? [0, 0.85, 0] : [0, 1.1, playerZ - 2]}
         shake={phase === 'closed' ? 0.5 : 0} rim={false} fog={['#0d0c0b', 8, 30]}>
         {inQuiz ? <>
           <WallCorridor />
-          {[-1, 1].map(side => <group key={side} position={[side * (gap / 2 + 0.45), 0, 0]}><SlidingWall side={side} /></group>)}
+          {[-1, 1].map(side => <SideCrusher key={side} side={side} gap={gap} />)}
           {team.map((id, i) => <group key={id} position={[(i - (team.length - 1) / 2) * Math.min(1.1, gap / team.length), 0, 0]}
             scale={[Math.min(0.51, gap / team.length / PANEL_WIDTH), 1, 1]}>
             <FacePanel lever={answers[i] ?? null} reaction={reveal ? answers[i] === question.answer ? 'good' : 'bad' : 'idle'} squeeze={1 - gap / 3.6} />
@@ -221,6 +221,30 @@ function WallCorridor({ length = 16, back = -6.1 }: { length?: number; back?: nu
       <cylinderGeometry args={[0.045, 0.045, 4.7, 10]} /><meshStandardMaterial color="#2e2d2b" metalness={0.9} roughness={0.5} />
     </mesh>)}
     {[0.1, 4.6].map((y) => <mesh key={y} position={[0, y, back]}><boxGeometry args={[8.4, 0.14, 0.14]} /><meshStandardMaterial color="#2e2d2b" metalness={0.9} roughness={0.5} /></mesh>)}
+  </group>
+}
+
+// クイズ中に左右から迫る壁。挑戦者の並ぶ短い区画だけを挟み、外側の油圧の押し棒が壁を内へ押し出す。
+// 正面のカメラから壁の端面と押し棒が見えるので、横から潰されに来ることが読み取れる。
+const CRUSH_DEPTH = 3
+const CRUSH_Z = -0.55
+const RAM_BASE = 5.4
+function SideCrusher({ side, gap }: { side: number; gap: number }) {
+  const center = side * (gap / 2 + 0.45)
+  const outer = center + side * 0.45
+  const steel = <meshStandardMaterial color="#4a4d50" metalness={0.85} roughness={0.4} />
+  return <group>
+    <group position={[center, 0, CRUSH_Z]}><SlidingWall side={side} length={CRUSH_DEPTH} /></group>
+    {/* 外側の押し棒：根元の筒は動かず、磨いた棒だけが壁と一緒に伸びる */}
+    {[0.75, 2.35, 3.95].flatMap(y => [-0.85, 0.85].map(dz => <group key={`${y}${dz}`}>
+      <Segment from={[side * RAM_BASE, y, CRUSH_Z + dz]} to={[outer, y, CRUSH_Z + dz]} radius={0.06} color="#c9ced2" capsule={false} />
+      <Segment from={[side * (RAM_BASE + 1.6), y, CRUSH_Z + dz]} to={[side * RAM_BASE, y, CRUSH_Z + dz]} radius={0.13} color="#2c2e30" capsule={false} />
+      <mesh position={[outer + side * 0.04, y, CRUSH_Z + dz]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.16, 0.16, 0.08, 20]} />{steel}</mesh>
+    </group>))}
+    {/* 押し棒の根元を受ける奥の鉄の枠 */}
+    <mesh position={[side * (RAM_BASE + 1.7), 2.35, CRUSH_Z]}><boxGeometry args={[0.25, 4.7, CRUSH_DEPTH]} />{steel}</mesh>
+    {/* 床の溝：壁が横へ動く向きを示す */}
+    {[-1.2, 1.2].map(dz => <mesh key={dz} position={[side * 3.6, 0.003, CRUSH_Z + dz]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[4.6, 0.06]} /><meshBasicMaterial color="#141210" /></mesh>)}
   </group>
 }
 

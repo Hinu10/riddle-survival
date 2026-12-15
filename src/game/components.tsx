@@ -136,9 +136,12 @@ const BOOTS = '#2a2420'
 // 挑戦者 3 人の服の色（壁の間の赤・青・黄と同じ）。何番目の挑戦者かで決まる。
 export const crewShirt = (turn: number) => crewPaint[Math.max(0, Math.min(crewPaint.length - 1, turn))]
 
-// HUD の「挑戦者」表示。used 人が脱落済みで、残りの人をそれぞれの色の ● で示す。
-export function CrewPill({ used }: { used: number }) {
-  return <span className="key-pill">挑戦者 {crewPaint.map((color, index) => index < used
+export { crewNames }
+
+// HUD の「挑戦者」表示。脱落した人を ○、残りの人をそれぞれの色の ● で示す。
+// used は先頭から何人が脱落したか。順番どおりに脱落しないときは out で一人ずつ指定する。
+export function CrewPill({ used = 0, out }: { used?: number; out?: readonly boolean[] }) {
+  return <span className="key-pill">挑戦者 {crewPaint.map((color, index) => (out ? out[index] : index < used)
     ? <span key={index} aria-label={`${crewNames[index]}（脱落）`}>○</span>
     : <span key={index} style={{ color }} aria-label={crewNames[index]}>●</span>)}</span>
 }
