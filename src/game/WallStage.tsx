@@ -67,7 +67,7 @@ export function WallStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
     </Hud>
     <button className="exit-button" onClick={onExit}>ステージ選択へ</button>
     {inQuiz && <div className="challenge-panel wall-panel">
-      <div className="eyebrow">{select ? '壁停止 · 鉄球の試練' : 'ビジュアル二択'}<span style={{ color: gap <= 0.8 ? '#ff655a' : undefined }}>壁の幅 {Math.ceil(gap * 100)} cm</span></div>
+      <div className="eyebrow">{select ? '壁停止 · 鉄球の試練' : `ひらめき二択 · LEVEL ${question.level}`}<span style={{ color: gap <= 0.8 ? '#ff655a' : undefined }}>壁の幅 {Math.ceil(gap * 100)} cm</span></div>
       <div className="wall-track"><i style={{width: gap / 3.6 * 100 + '%', background: gap <= 0.8 ? '#ff655a' : undefined}} /></div>
       {select ? <>
         <h1>誰が挑む？　数字キーで選択</h1>

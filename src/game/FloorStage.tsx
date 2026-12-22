@@ -14,12 +14,13 @@ const HINGE = { y: 1.6, z: 4.5 }
 const SLOPE_LENGTH = 13
 const SLOPE_WIDTH = 5.6
 const LEDGE_DEPTH = 0.75
-// 番組と同じく、一番下の横幅いっぱいのスタート台から登り始める（0 番）。
-// ゾーンの足場は左右の壁ぎわの角に、対岸へ交互に出る（番組の画で第１ゾーンは右下、第２は左、第３は右上）。
+// 番組と同じく、左下の小さな足場（0 番、出題はない）から登り始め、右ちょい上の第１ゾーン、
+// 左ちょい上の第２ゾーン、右上の第３ゾーンへと、左右の壁ぎわの角を交互に登る。
+// 全員が上の段へ移った足場は引っ込むので、跳び移りに失敗するとそのまま奈落へ落ちる。
 const LEDGE_W = 1.5
 const LEDGE_X = SLOPE_WIDTH / 2 - LEDGE_W / 2
 const LEDGES = [
-  { s: 0.45, x: 0, w: SLOPE_WIDTH - 0.6 },
+  { s: 0.45, x: -LEDGE_X, w: LEDGE_W },
   { s: 2.4, x: LEDGE_X, w: LEDGE_W },
   { s: 4.5, x: -LEDGE_X, w: LEDGE_W },
   { s: 6.5, x: LEDGE_X, w: LEDGE_W },
@@ -60,7 +61,6 @@ const BALLS = [
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 // 挑戦者は 3 人（赤・青・黄）。最初は赤を操作し、残りの 2 人は COM が動かす。
 const CREW = 3
-const START_X = [0, -1.3, 1.3]
 // COM が跳び移りに失敗する割合。番組のように、仲間もときどき足を滑らせる。
 const COM_FAIL = 0.15
 const COM_LEAP_TIME = 1.05
@@ -105,6 +105,8 @@ type World = {
   tilt: number
   reveal: number[]
   retract: number
+  // 足場ごとの引っ込み具合（0〜1）。全員が上の段へ移ると引っ込む。
+  hide: number[]
   // 坂落ちの試練の「最後の足場」のせり出し（0〜1）。
   landing: number
 }
@@ -112,12 +114,14 @@ type World = {
 const freshBodies = (): Body[] => Array.from({ length: CREW }, (_, id) => {
   const box = ledgeBox(0, START_TILT)
   return {
-    id, mode: 'stand', x: START_X[id], y: box.top, z: box.back + LEDGE_DEPTH * 0.5,
+    id, mode: 'stand', x: LEDGES[0].x + (id - 1) * 0.42, y: box.top, z: box.back + LEDGE_DEPTH * 0.5,
     vx: 0, vy: 0, vz: 0, s: 0, vs: 0, ledge: 0, lastLedge: 0, facing: Math.PI, speed: 0, dash: false,
     ropeS: ROPE.s, abyssTime: 0, doomed: false, wait: 0.8 + id * 0.7, leap: null,
   }
 })
-const freshWorld = (): World => ({ tilt: 0, reveal: [1, 1, 0, 0], retract: 0, landing: 0 })
+const freshWorld = (): World => ({ tilt: 0, reveal: [1, 1, 0, 0], hide: [0, 0, 0, 0], retract: 0, landing: 0 })
+// 足場に乗れる（せり出しきっていて、引っ込んでいない）か。
+const solid = (w: World, index: number) => w.reveal[index] >= 0.95 && w.retract === 0 && w.hide[index] === 0
 const atBalls = (b: Body) => b.mode === 'rope' && b.x <= BALL_X + 0.65 && Math.abs(b.ropeS - LEDGES[TOP].s) < 0.8
 // まだ動ける（落ちている最中でも脱落済みでもない）人。
 const active = (b: Body) => b.mode !== 'gone' && b.mode !== 'abyss' && !b.doomed
@@ -163,7 +167,7 @@ function FloorScene({ world, bodies, ctrl, phase, ball, out }: { world: World; b
 
     {/* 足場：斜面から水平に突き出す青銅縁の棚と、つかまる取っ手 */}
     {LEDGES.map((ledge, index) => {
-      const outness = world.reveal[index] * (1 - world.retract)
+      const outness = world.reveal[index] * (1 - world.retract) * (1 - world.hide[index])
       if (outness < 0.02) return null
       const box = ledgeBox(index, tilt, outness)
       const depth = LEDGE_DEPTH * outness
@@ -231,7 +235,7 @@ function FloorScene({ world, bodies, ctrl, phase, ball, out }: { world: World; b
 function standingTop(body: Body, world: World) {
   let best = -Infinity
   LEDGES.forEach((_, index) => {
-    if (world.reveal[index] < 0.99 || world.retract > 0) return
+    if (world.reveal[index] < 0.99 || !solid(world, index)) return
     const box = ledgeBox(index, world.tilt)
     if (Math.abs(body.x - box.x) <= box.w / 2 && body.z >= box.back - 0.05 && body.z <= box.front + 0.05 && box.top <= body.y + 0.05) best = Math.max(best, box.top)
   })
@@ -271,7 +275,7 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
   // 坂落ちの試練で外れた玉。次の挑戦者はもう選べない。
   const [outBalls, setOutBalls] = useState<number[]>([])
   const outBallsRef = useRef<number[]>([])
-  // いま挑んでいるゾーンの番号（0 はスタート台、1〜3 がクイズの足場）。
+  // いま挑んでいるゾーンの番号（0 は最初の足場、1〜3 がクイズの足場）。
   const zone = useRef(0)
   const quizOpenRef = useRef(false)
   const livesRef = useRef(CREW)
@@ -313,7 +317,7 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
     if (!matchesFloorAnswer(question, answer)) {
       soundManager.play('wrong')
       missesRef.current += 1; setMisses(missesRef.current)
-      setFeedback('不正解。２枚とも同じ読みになるように、もう一度！')
+      setFeedback('ヒント　' + question.hint)
       answerInput.current?.focus()
       return
     }
@@ -410,7 +414,7 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
     ctrlRef.current = next.id
     setCtrl(next.id)
     next.dash = false
-    const where = next.ledge === 0 ? 'スタート台' : `第${next.ledge}ゾーン`
+    const where = next.ledge === 0 ? '最初の足場' : `第${next.ledge}ゾーン`
     if (phaseRef.current === 'drop') {
       // 次の挑戦者が上の足場から、残り時間で坂落ちの試練に挑み直す。
       ballRef.current = null
@@ -429,9 +433,9 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
     const goal = ph === 'climb' ? Math.max(b.ledge, h.mode === 'stand' ? h.ledge : h.lastLedge)
       : ph === 'choose' || ph === 'final' || ph === 'judge' || ph === 'drop' ? TOP : b.ledge
     const cur = LEDGES[b.ledge]
-    if (b.ledge >= goal || w.reveal[b.ledge + 1] < 0.99 || w.retract > 0) {
+    if (b.ledge >= goal || w.reveal[b.ledge + 1] < 0.99 || !solid(w, b.ledge + 1)) {
       // 待っている間は、足場の上で仲間と重ならない位置へ寄る。
-      const spot = b.ledge === 0 ? START_X[b.id] : cur.x + (b.id - 1) * 0.42
+      const spot = cur.x + (b.id - 1) * 0.42
       const dx = spot - b.x
       b.vx = Math.abs(dx) > 0.05 ? Math.sign(dx) * WALK * 0.6 : 0
       b.x += b.vx * dt
@@ -519,6 +523,11 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
       // 次の足場がせり出す。
       w.reveal = w.reveal.map((value, index) => index <= zone.current + (quizOpenRef.current || ph !== 'climb' ? 0 : 1) ? Math.min(1, value + dt * 1.2) : value)
       if (ph === 'collapse') w.retract = Math.min(1, w.retract + dt * 3)
+      // 全員が上の段に立ったら、下の足場は引っ込む（跳んでいる・滑っている人がいる間は待つ）。
+      const alive = bodies.current.filter(active)
+      const lowest = alive.every(b => b.mode === 'stand' || b.mode === 'rope' || b.mode === 'landing')
+        ? Math.min(...alive.map(b => b.mode === 'stand' ? b.ledge : TOP)) : 0
+      w.hide = w.hide.map((value, index) => index < lowest ? Math.min(1, value + dt * 1.5) : value)
       // 最後の足場は第３ゾーンのノルマ達成後にせり出し、不正解では引っ込む。
       if (ph === 'drop') w.landing = Math.max(0, w.landing - dt * 3)
       else if (ph === 'choose' || ph === 'final' || ph === 'judge' || ph === 'level') w.landing = Math.min(1, w.landing + dt * 0.8)
@@ -600,7 +609,7 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
           s.z += s.vz * dt
           // 足場の真下から跳び上がったら、頭がぶつかって止まる（すり抜けない）。
           LEDGES.forEach((_, index) => {
-            if (s.vy <= 0 || w.reveal[index] < 0.95 || w.retract > 0) return
+            if (s.vy <= 0 || !solid(w, index)) return
             const box = ledgeBox(index, w.tilt)
             const under = box.top - 0.18
             if (prevY + BODY_HEIGHT <= under && s.y + BODY_HEIGHT > under && Math.abs(s.x - box.x) <= box.w / 2 && s.z >= box.back - 0.1 && s.z <= box.front) {
@@ -610,7 +619,7 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
           // 足場に着地。
           let landed = -1
           LEDGES.forEach((_, index) => {
-            if (landed >= 0 || w.reveal[index] < 0.95 || w.retract > 0) return
+            if (landed >= 0 || !solid(w, index)) return
             const box = ledgeBox(index, w.tilt)
             if (s.vy < 0 && prevY >= box.top - 0.02 && s.y <= box.top && Math.abs(s.x - box.x) <= box.w / 2 + 0.05 && s.z >= box.back - 0.25 && s.z <= box.front + 0.1) landed = index
           })
@@ -641,15 +650,15 @@ export function FloorStage({ onEnd, onExit }: { onEnd: (result: StageResult) => 
           // 下の足場に引っかかる（足場が引っ込んで落ちた人は、もう引っかからない）。
           let caught = -1
           if (!s.doomed) LEDGES.forEach((ledge, index) => {
-            if (caught >= 0 || w.reveal[index] < 0.95 || w.retract > 0) return
+            if (caught >= 0 || !solid(w, index)) return
             if (s.vs < 0 && prevS >= ledge.s && s.s < ledge.s && Math.abs(s.x - ledge.x) <= ledge.w / 2) caught = index
           })
           if (caught >= 0) {
             s.mode = 'stand'; s.ledge = caught; s.lastLedge = caught; s.vx = 0; s.vs = 0
             s.wait = 1 + Math.random()
             soundManager.play('land')
-            const where = caught === 0 ? 'スタート台' : `第${caught}ゾーンの足場`
-            if (mine) setFeedback(caught === 0 ? 'スタート台まで滑り落ちた！' : `${where}に引っかかった！`)
+            const where = caught === 0 ? '最初の足場' : `第${caught}ゾーンの足場`
+            if (mine) setFeedback(`${where}に引っかかった！`)
             else notice(`${crewNames[s.id]}は${where}に引っかかった`)
           } else if (s.s <= 0) {
             // 斜面の下端から奈落へ。

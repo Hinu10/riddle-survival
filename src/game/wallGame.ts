@@ -1,4 +1,4 @@
-import { wallQuestions } from './data'
+import { shuffle, wallQuestions, type ChoiceQuestion } from './data'
 import { BALL_RADIUS, G, RAIL_LENGTH, RAIL_MAX, RAIL_MIN, TUBE_MOUTH_Y, TUBE_RADIUS, TUBE_Z, railPoint } from './physics'
 import { pressed } from './useKeys'
 import { soundManager } from './sound'
@@ -17,7 +17,9 @@ export class WallGame {
   team = [0, 1, 2]
   active = 0
   answers: Choice[] = []
-  index = 0
+  private pools: ChoiceQuestion[][] = [[], [], []]
+  question = this.drawQuestion(1)
+
   points = 0
   correct = 0
   misses = 0
@@ -36,12 +38,18 @@ export class WallGame {
   feedback = ''
   result?: { ending: 'clear' | 'gameover'; reason: string }
 
-  get question() { return wallQuestions[this.index % wallQuestions.length] }
   get gap() { return this.quizLeft * 0.02 }
   get inQuiz() { return this.phase === 'quiz' || this.phase === 'reveal' || this.phase === 'select' }
   get remaining() { return this.inQuiz ? this.quizLeft : this.trialLeft }
   get needed() { return Math.max(1, 3 - this.unlocked - this.team.length) }
   get closing() { return this.phase === 'closed' ? Math.min(1, (1.8 - this.delay) * 2) : 0 }
+
+  private drawQuestion(level: number): ChoiceQuestion {
+    const pool = this.pools[level - 1]
+    if (!pool.length) pool.push(...shuffle(wallQuestions.filter(q => q.level === level)))
+    const q = pool.pop()!
+    return Math.random() < 0.5 ? q : { ...q, options: [q.options[1], q.options[0]], answer: q.answer === 0 ? 1 : 0 }
+  }
 
   input(code: string) {
     if (this.result) return
@@ -55,7 +63,7 @@ export class WallGame {
       soundManager.play(good ? 'correct' : 'wrong')
       this.feedback = (good ? '全員正解！ ＋1点　' : '不正解　') + this.question.explanation
       this.phase = 'reveal'
-      this.delay = 1.5
+      this.delay = 2.3
     } else if (this.phase === 'select') {
       const id = Number(code.replace(/^(Digit|Numpad)/, '')) - 1
       if (!this.team.includes(id)) return
@@ -110,7 +118,7 @@ export class WallGame {
       this.delay -= dt
       if (this.delay > 0) return
       if (this.phase === 'reveal') {
-        this.index++
+        this.question = this.drawQuestion(this.points === 3 ? 1 : this.points + 1)
         this.answers = []
         this.phase = this.points === 3 ? 'select' : 'quiz'
       } else this.advance()

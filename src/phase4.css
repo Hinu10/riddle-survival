@@ -195,3 +195,7 @@
 }
 .floor-pair figcaption small{display:block;color:#ffdc88;font-size:clamp(10px,1.1vw,14px)}
 .floor-slots span{min-width:0;flex-shrink:1}
+
+.cave-clue{margin-top:12px;padding:12px 16px;text-align:center;color:#ffe5aa;background:#261e16;border-block:1px solid #947346;font-weight:700;font-size:clamp(18px,2vw,26px);line-height:1.5;text-wrap:balance}
+.cave-panel h1{font-size:clamp(18px,2vw,24px);text-wrap:pretty}
+.cave-panel .feedback,.wall-game .feedback{font-size:15px;line-height:1.5}

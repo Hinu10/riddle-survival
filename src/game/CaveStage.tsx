@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from 'three'
 import { CrewPill, Dust, GameCanvas, Hud, Player, crewShirt, StoneFloor, StoneWall, Torch } from './components'
 import { G, hingeAcceleration } from './physics'
 import { caveRock, paintedFrieze } from './textures'
-import { caveQuestions, shuffle, shuffleOptions, tabletSets } from './data'
+import { drawCaveQuestions, shuffle, tabletSets } from './data'
 import type { StageResult } from './MummyStage'
 import { soundManager } from './sound'
 
@@ -214,7 +214,7 @@ type Tile = { id: number; char: string }
 const emptyBoard = (): (number | null)[] => Array(9).fill(null)
 
 export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => void; onExit: () => void }) {
-  const [questions] = useState(() => shuffle(caveQuestions).slice(0, 3).map(shuffleOptions))
+  const [questions] = useState(drawCaveQuestions)
   const [tabletSet] = useState(() => tabletSets[Math.floor(Math.random() * tabletSets.length)])
   const [tiles] = useState<Tile[]>(() => shuffle([...tabletSet.words.join(''), tabletSet.dummy]).map((char, id) => ({ id, char })))
   const [phase, setPhase] = useState<Phase>('cave')
@@ -394,7 +394,7 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
           return
         }
       } else if (phase === 'reward') {
-        if (clock.current >= 1.6) {
+        if (clock.current >= 4.2) {
           setPlaced(null)
           setPlaceProgress(0)
           setVerdict(null)
@@ -550,6 +550,7 @@ export function CaveStage({ onEnd, onExit }: { onEnd: (result: StageResult) => v
       {phase === 'gas' && <div className="cave-gas" aria-hidden="true" style={{ opacity: gas * 0.85 }} />}
       {(phase === 'cave' || phase === 'placing' || phase === 'reward') && <div className="challenge-panel cave-panel">
         <div className="eyebrow">CAVE {caveIndex + 1} · 三択 <span>正解の色の宝玉を真実の台座へ</span></div>
+        <div className="cave-clue">{question.clue}</div>
         <h1>{question.prompt}</h1>
         <div className="cave-orbs">{question.options.map((option, index) => <button key={option} className={`${slot === index ? 'active' : ''} ${eliminated.includes(index) ? 'out' : ''}`} disabled={phase !== 'cave' || eliminated.includes(index)} style={{ '--orb': ORB_COLORS[index] } as React.CSSProperties} onClick={() => place(index)}>
           <i /><small>{index + 1} · {ORB_NAMES[index]}{eliminated.includes(index) ? ' · ✕' : ''}</small>{option}
